@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { fmt, when, startOfToday, downloadCsv } from '@/lib/format';
 import EntryForm from './EntryForm';
 import CameraScanner from './CameraScanner';
+import AdminUsers from './AdminUsers';
 
 const MOVE_FIELDS = 'id, code, type, qty, party, vehicle, doc_no, batch, note, created_at, items(name, unit), profiles(full_name)';
 
@@ -22,6 +23,7 @@ export default function Register({ session }) {
   const [q, setQ] = useState('');
   const [lf, setLf] = useState('');
   const [armed, setArmed] = useState(null);
+  const [showUsers, setShowUsers] = useState(false);
   const scanRef = useRef(null);
   const timer = useRef(null);
 
@@ -131,6 +133,7 @@ export default function Register({ session }) {
               <p>Scan on the way in, scan on the way out. The stock balance updates by itself.</p>
               <div className="who" style={{ marginTop: 10 }}>
                 <span>Signed in as {profile?.full_name || session.user.email}{isAdmin ? ' (admin)' : ''}</span>
+                {isAdmin && <button type="button" onClick={() => setShowUsers((v) => !v)}>{showUsers ? 'Close user manager' : 'Manage users'}</button>}
                 <button type="button" onClick={() => supabase.auth.signOut()}>Sign out</button>
               </div>
             </div>
@@ -151,6 +154,8 @@ export default function Register({ session }) {
           <div className={'status' + (status.warn ? ' warn' : '')} role="status">{status.text}</div>
         </div>
       </header>
+
+      {isAdmin && showUsers && <AdminUsers myId={userId} />}
 
       {current && (
         <section id="slip" className="band" style={{ borderBottom: '1px solid var(--line)' }}>

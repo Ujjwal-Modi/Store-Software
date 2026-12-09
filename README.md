@@ -1,126 +1,201 @@
 # Barcode Stock Register: setup guide
 
-A website that records stock **IN** and stock **OUT** when you scan a barcode, and keeps the stock balance up to date on every screen.
+A website that records stock **IN** and stock **OUT** when you scan a barcode. The stock balance updates live on every screen.
 
-- **Website:** Next.js, hosted on **Vercel**
-- **Database and logins:** **Supabase** (Postgres)
-- **Scanning:** USB or Bluetooth barcode scanners, or the camera on a phone or laptop
+| Part | Service | Cost to start |
+|---|---|---|
+| Website | **Vercel** | Free (Hobby plan) |
+| Database and logins | **Supabase** | Free plan |
+| Code storage | **GitHub** | Free |
 
-Setup takes about 20–30 minutes. You don't need to install anything on your computer, because everything is done in the browser.
+Setup takes about 30 minutes. Follow the steps **in order**.
 
 ---
 
-## Step 1: Create the database (Supabase)
+## PART A: Database (Supabase)
 
+### Step 1: Create the Supabase project
 1. Go to **https://supabase.com** and sign up. Signing in with GitHub is easiest.
 2. Click **New project**.
    - **Name:** `stock-register`
    - **Database password:** create a strong one and save it somewhere safe.
-   - **Region:** **Mumbai (ap-south-1)**. This is the closest region to UP, so the site will be fastest.
-3. Wait about 2 minutes for the project to start.
+   - **Region:** **Mumbai (ap-south-1)**, which is closest to UP.
+3. Wait about 2 minutes for the project to finish starting.
 
-## Step 2: Create the tables
+### Step 2: Create the tables
+1. In the left menu, open **SQL Editor** and click **New query**.
+2. Open `supabase/schema.sql` from the project folder. Copy **all** of it and paste it in.
+3. Click **Run**. You should see *"Success. No rows returned."*
 
-1. In Supabase, open **SQL Editor** in the left menu and click **New query**.
-2. Open `supabase/schema.sql` from this folder, copy all of it, and paste it in.
-3. Click **Run**. You should see "Success. No rows returned."
+### Step 3: Turn off public sign-ups
+Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
+This stops strangers from creating accounts. Only admins can add users, from inside the app.
 
-This creates:
+### Step 4: Create your own login (only yours)
+1. Go to **Authentication → Users → Add user → Create new user**.
+2. Enter **your** email and a password, and tick **Auto Confirm User**.
+3. Click **Create user**.
 
-| Table / view | What it holds |
-|---|---|
-| `items` | One row per barcode: name, unit, category, low-stock level |
-| `movements` | Every IN / OUT entry: qty, party, vehicle, challan, batch, remarks, who and when |
-| `profiles` | One row per staff login, with role `staff` or `admin` |
-| `stock_balance` | The live stock of each item (calculated, never typed in) |
+> Don't create logins for staff here. You'll add them from the app in Part D.
 
-It also adds the following safety rules:
-- Stock can never go below zero. The database itself refuses the entry, even if two people scan at the same moment.
-- Only logged-in staff can see or enter data.
-- Only an **admin** can delete entries or edit items.
+### Step 5: Make yourself admin
+In **SQL Editor**, run this, using the same email as in Step 4:
+```sql
+update public.profiles set role = 'admin', full_name = 'Ujjwal Modi'
+where id = (select id from auth.users where email = 'you@teakay.biz');
+```
+Supabase shows *"Success. No rows returned"* whether or not this changed anything, so **check it**:
+```sql
+select u.email, p.full_name, p.role
+from auth.users u left join public.profiles p on p.id = u.id
+where u.email = 'you@teakay.biz';
+```
+- **role = admin:** done.
+- **role = staff:** the email didn't match. Run the update again with the exact email shown.
+- **role is empty (NULL):** your profile row is missing. Run:
+  ```sql
+  insert into public.profiles (id, full_name, role)
+  select id, 'Ujjwal Modi', 'admin' from auth.users where email = 'you@teakay.biz'
+  on conflict (id) do update set role = 'admin', full_name = excluded.full_name;
+  ```
+- **No rows:** that login doesn't exist. Check **Authentication → Users** for the exact email.
 
-## Step 3: Create the staff logins
+### Step 6: Copy your three keys
+Go to **Project Settings → API Keys**. The **Connect** button also shows them. Copy and keep these three handy:
 
-1. Go to **Authentication → Sign In / Providers**. Turn **OFF** "Allow new users to sign up". This means only you can create accounts.
-2. Go to **Authentication → Users**, click **Add user**, then **Create new user**.
-   - Enter the email and a password.
-   - Tick **Auto Confirm User**.
-   - Repeat for each gate or godown person.
-3. Make yourself admin. In **SQL Editor**, run the following, changing the email to yours:
-   ```sql
-   update public.profiles set role = 'admin'
-   where id = (select id from auth.users where email = 'you@teakay.biz');
-   ```
-4. *(Optional)* Show real names in the log instead of emails. Open **Table Editor → profiles** and edit `full_name` for each person.
-
-## Step 4: Copy your two keys
-
-In Supabase, go to **Project Settings → API**. The **Connect** button at the top also shows them. Copy:
-- **Project URL**, which looks like `https://abcdxyz.supabase.co`
-- **anon / publishable key**, which is a long string
-
-The anon key is safe to use in a website because the security rules from Step 2 protect the data. **Never** use the `service_role` / secret key in the website.
-
-## Step 5: Put the code on GitHub
-
-1. Sign in at **https://github.com** and click **New repository**. Name it `stock-register` and keep it **Private**. Click **Create**.
-2. On the new repository page, click **uploading an existing file**.
-3. Drag in **all files and folders** from this project, including `app`, `components`, `lib`, `supabase`, `package.json` and the rest.
-4. Click **Commit changes**.
-
-## Step 6: Deploy on Vercel
-
-1. Go to **https://vercel.com** and sign in with GitHub.
-2. Click **Add New → Project** and **Import** the `stock-register` repository.
-3. Before you deploy, open **Environment Variables** and add these two:
-
-   | Name | Value |
-   |---|---|
-   | `NEXT_PUBLIC_SUPABASE_URL` | your Project URL |
-   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | your anon / publishable key |
-
-4. Click **Deploy**. In about a minute you get a link like `stock-register.vercel.app`.
-5. Open the link, sign in, and scan your first item in **Stock IN** mode.
-
-**Your own domain (optional):** in Vercel, go to **Project → Settings → Domains** and add, for example, `stock.teakay.co.in`. Then add the DNS record that Vercel shows you at your domain provider (Hostinger).
+| Key | What it looks like | Where it's used |
+|---|---|---|
+| **Project URL** | `https://abcdxyz.supabase.co` | Website |
+| **anon / publishable key** | long text | Website (safe in the browser) |
+| **service_role / secret key** | long text | **Server only.** Creates users from the app. **Never share it.** |
 
 ---
 
-## Using it
+## PART B: Code (GitHub)
 
-- **Barcode scanner (USB or Bluetooth):** click the barcode box and scan. The scanner types the number and presses Enter.
-- **Phone or laptop camera:** tap **Scan with camera** and allow camera access. The camera needs HTTPS, which Vercel provides automatically.
-- **New barcode:** the first time a code comes **IN**, you enter its name, unit and category once.
-- **Stock OUT:** the app refuses to send out more than is in stock.
-- **Download CSV:** gives the full stock list or the full movement history, which you can open in Excel.
-- **Mistake?** An admin can remove an entry from the movement log, and the stock recalculates.
+### Step 7: Create a GitHub repository
+1. Go to **https://github.com** and click **New repository**.
+2. Name it `stock-register` and set it to **Private**.
+3. **Don't** tick "Add README" or ".gitignore", because the project already has both.
+4. Click **Create repository**.
 
-## Making changes later
-
-Edit a file on GitHub and commit. Vercel redeploys automatically within about a minute.
-
-## Running on your own computer (optional, for developers)
-
-```bash
-npm install
-cp .env.example .env.local      # then paste your two keys into .env.local
-npm run dev                     # open http://localhost:3000
+### Step 8: Upload the code
+Open a terminal in your project folder (`C:\Users\KIIT\Desktop\Code\stock-register`) and run:
 ```
+git init
+git add .
+git commit -m "Stock register"
+git branch -M main
+git remote add origin https://github.com/YOUR-USERNAME/stock-register.git
+git push -u origin main
+```
+- **If Git says "Please tell me who you are":** run these once, then repeat `git commit`:
+  ```
+  git config --global user.name "Ujjwal Modi"
+  git config --global user.email "your-email@teakay.biz"
+  ```
+- **If you already ran `git init` and pushed once:** just run `git add .`, then `git commit -m "Update"`, then `git push`.
 
-## Backups
+---
 
-Supabase's free plan doesn't include downloadable backups. To keep your own copy, download both CSVs once a week. You can also upgrade Supabase to the Pro plan for daily automatic backups.
+## PART C: Website (Vercel)
 
-## Files
+### Step 9: Import and add the keys
+1. Go to **https://vercel.com**, sign in with GitHub, and click **Add New → Project**.
+2. **Import** the `stock-register` repository.
+3. Open **Environment Variables** and add all three:
+
+   | Name | Value |
+   |---|---|
+   | `NEXT_PUBLIC_SUPABASE_URL` | Project URL |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / publishable key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key |
+
+   ⚠ Type the names exactly. The secret key's name must **not** start with `NEXT_PUBLIC_`.
+
+4. Click **Deploy**. After about a minute, you get a link like `stock-register.vercel.app`.
+
+**If the project is already deployed and you're adding a key later:**
+1. Go to **Settings → Environment Variables** and add the key.
+2. Go to **Deployments**, open the **⋯** menu on the latest deployment, and click **Redeploy**. Keys only take effect after a redeploy.
+
+---
+
+## PART D: First sign-in and adding staff
+
+### Step 10: Sign in
+Open your Vercel link and sign in with the email and password from Step 4. Next to your name you should see **(admin)** and a **Manage users** button.
+
+### Step 11: Add your staff
+1. Click **Manage users**.
+2. Fill in **Full name**, **Email**, and **Password** (click **Generate** for an easy one), then pick the **Role**:
+   - **Staff:** can scan and enter stock IN and OUT.
+   - **Admin:** can also delete wrong entries and manage users.
+3. Click **Create login**, then **Copy**. Send the details to the person on WhatsApp.
+
+From the same screen you can also **rename** a user, **reset a password**, **change a role**, or **turn off** the login of someone who leaves. Their old entries stay in the log.
+
+### Step 12: Your first stock entry
+1. Make sure **Stock IN** is selected.
+2. Scan a barcode, or type it and press Enter.
+3. It's a new item, so enter its name, unit and category once.
+4. Enter the quantity and other details, then click **Save**.
+
+The item now appears in **Current stock**.
+
+---
+
+## Daily use
+
+| Task | How |
+|---|---|
+| Goods arrive | **Stock IN** → scan → quantity, supplier, vehicle, invoice → Save |
+| Goods leave | **Stock OUT** → scan → quantity, party, vehicle, challan → Save |
+| USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
+| Phone/laptop camera | **Scan with camera** → allow camera access |
+| Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates. |
+| Report for Excel | **Download CSV** on Current stock or Movement log |
+
+The app refuses a Stock OUT that is more than the stock available, even if two people scan the same item at the same moment.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Page shows **"Setup needed"** | The two `NEXT_PUBLIC_` keys are missing or misspelled in Vercel. Fix them, then **Redeploy**. |
+| **Manage users** shows "missing SUPABASE_SERVICE_ROLE_KEY" | Add that key in Vercel, then **Redeploy**. |
+| No **Manage users** button | You're not admin. Run the check query in Step 5, fix as shown there, then sign out and back in. |
+| "Wrong email or password" | Check the user was created with **Auto Confirm User** ticked (Step 4), or reset the password in Manage users. |
+| Camera doesn't open | Allow camera access in the browser settings. It only works on the `https://` Vercel link, not a plain `http://` link. |
+| "Could not load data" | Step 2 (`schema.sql`) wasn't run fully. Run it again. This is safe, because existing data isn't touched. |
+
+---
+
+## Optional
+
+- **Your own address:** in Vercel, go to **Settings → Domains** and add e.g. `stock.teakay.co.in`. Then add the DNS record Vercel shows you at your domain provider (Hostinger).
+- **Making changes later:** edit the files, then run `git add .`, `git commit -m "change"` and `git push`. Vercel redeploys automatically.
+- **Backups:** the free Supabase plan doesn't give you downloadable backups. Download both CSVs every week, or move to Supabase Pro for daily automatic backups.
+- **Run on your own computer:** run `npm install`, copy `.env.example` to `.env.local`, paste in the 3 keys, run `npm run dev`, and open http://localhost:3000
+
+---
+
+## Files in the project
 
 ```
-app/page.js               login check → register screen
-app/layout.js, globals.css
-components/Login.js       sign-in screen
-components/Register.js    main screen: mode, scan box, stock table, log, CSV
-components/EntryForm.js   IN / OUT entry slip
-components/CameraScanner.js  live camera scanning (html5-qrcode)
-lib/supabase.js           database connection
-lib/format.js             number/date format, CSV download
-supabase/schema.sql       run once in Supabase SQL Editor
+app/page.js                      login check → main screen
+app/layout.js, app/globals.css   page shell and styles
+app/api/admin/users/             server API that creates and updates logins (uses the secret key)
+components/Login.js              sign-in screen
+components/Register.js           main screen: IN/OUT mode, scan box, stock table, movement log
+components/EntryForm.js          IN / OUT entry slip
+components/CameraScanner.js      live camera barcode scanning
+components/AdminUsers.js         Manage users screen (admins only)
+lib/supabase.js                  database connection (browser)
+lib/supabaseAdmin.js             admin connection (server only)
+lib/format.js                    number/date formatting, CSV download
+supabase/schema.sql              run once in Supabase SQL Editor
+.env.example                     list of the 3 keys
 ```
