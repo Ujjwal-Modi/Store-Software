@@ -42,6 +42,7 @@ create table if not exists public.items (
   name       text not null,
   unit       text not null default 'pcs',
   category   text,
+  rack_no    text,                              -- where it is kept
   min_stock  numeric not null default 0,       -- low-stock alert level (0 = off)
   created_at timestamptz not null default now(),
   created_by uuid default auth.uid() references public.profiles(id)
@@ -57,10 +58,15 @@ create table if not exists public.movements (
   vehicle    text,
   doc_no     text,        -- invoice / GRN / challan number
   batch      text,
+  rack_no    text,
   note       text,
   created_at timestamptz not null default now(),
   created_by uuid default auth.uid() references public.profiles(id)
 );
+-- Columns added in later updates (so re-running this file on an older database also works)
+alter table public.items     add column if not exists rack_no text;
+alter table public.movements add column if not exists rack_no text;
+
 create index if not exists movements_code_idx    on public.movements (code);
 create index if not exists movements_created_idx on public.movements (created_at desc);
 
@@ -85,9 +91,25 @@ create trigger movements_check_stock
   before insert on public.movements
   for each row execute function public.check_stock();
 
--- ---------- 5. Live stock balance (calculated, never typed by hand) ----------
-create or replace view public.stock_balance with (security_invoker = true) as
-select i.code, i.name, i.unit, i.category, i.min_stock,
+-- ---------- 5. Remember the rack an item was last put IN to ----------
+create or replace function public.sync_rack()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.type = 'in' and coalesce(trim(new.rack_no), '') <> '' then
+    update public.items set rack_no = trim(new.rack_no) where code = new.code;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists movements_sync_rack on public.movements;
+create trigger movements_sync_rack
+  after insert on public.movements
+  for each row execute function public.sync_rack();
+
+-- ---------- 5b. Live stock balance (calculated, never typed by hand) ----------
+drop view if exists public.stock_balance;
+create view public.stock_balance with (security_invoker = true) as
+select i.code, i.name, i.unit, i.category, i.rack_no, i.min_stock, i.created_at,
        coalesce(sum(m.qty) filter (where m.type = 'in'), 0)  as total_in,
        coalesce(sum(m.qty) filter (where m.type = 'out'), 0) as total_out,
        coalesce(sum(case when m.type = 'in' then m.qty else -m.qty end), 0) as balance

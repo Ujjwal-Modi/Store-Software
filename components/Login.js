@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import Logo from './Logo';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -21,7 +22,8 @@ export default function Login() {
   return (
     <main className="login">
       <form onSubmit={submit}>
-        <h1>Barcode stock register</h1>
+        <Logo big />
+        <h1>Stock register</h1>
         <p className="note">Sign in with the login your admin created for you.</p>
         <div className="f">
           <label htmlFor="email">Email</label>

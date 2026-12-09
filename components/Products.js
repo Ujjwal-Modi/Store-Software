@@ -1,0 +1,196 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { CATEGORIES, UNITS, fmt, when, downloadCsv } from '@/lib/format';
+
+const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
+
+export default function Products({ stock, loaded, isAdmin, onEntry, say }) {
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState('all');
+  const [cat, setCat] = useState('');
+  const [open, setOpen] = useState(null); // barcode of product whose details are open
+
+  const ql = q.trim().toLowerCase();
+  const list = stock.filter((i) => {
+    if (ql && !(i.name.toLowerCase().includes(ql) || i.code.toLowerCase().includes(ql) || (i.rack_no || '').toLowerCase().includes(ql))) return false;
+    if (cat && i.category !== cat) return false;
+    if (show === 'in') return Number(i.balance) > 0;
+    if (show === 'out') return Number(i.balance) <= 0;
+    if (show === 'low') return isLow(i);
+    return true;
+  });
+
+  function exportCsv() {
+    downloadCsv(`products-${new Date().toLocaleDateString('en-CA')}.csv`, [
+      ['Item', 'Barcode', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Registered on'],
+      ...list.map((i) => [i.name, i.code, i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', new Date(i.created_at).toLocaleDateString('en-IN')]),
+    ]);
+  }
+
+  const current = open ? stock.find((i) => i.code === open) : null;
+
+  return (
+    <section className="band">
+      <div className="wrap">
+        <div className="head">
+          <h2>All products <span className="count">{fmt(list.length)} of {fmt(stock.length)}</span></h2>
+          <button type="button" onClick={exportCsv} disabled={!list.length}>Download CSV</button>
+        </div>
+        <div className="filters">
+          <input type="search" placeholder="Search name, barcode or rack" aria-label="Search products" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select aria-label="Stock filter" value={show} onChange={(e) => setShow(e.target.value)}>
+            <option value="all">All products</option>
+            <option value="in">In stock</option>
+            <option value="out">Out of stock</option>
+            <option value="low">Low stock</option>
+          </select>
+          <select aria-label="Category filter" value={cat} onChange={(e) => setCat(e.target.value)}>
+            <option value="">All categories</option>
+            {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </div>
+
+        {current && <Details item={current} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} />}
+
+        {!loaded ? <div className="empty">Loading products…</div>
+          : !stock.length ? <div className="empty">No products yet. Scan a barcode in <b>Stock IN</b> to register the first one.</div>
+          : !list.length ? <div className="empty">No products match these filters.</div>
+          : (
+            <table className="stack">
+              <thead><tr><th>Item</th><th>Barcode</th><th>Category</th><th>Rack no.</th><th className="num">In stock</th></tr></thead>
+              <tbody>
+                {list.map((i) => (
+                  <tr key={i.code} className={'click' + (open === i.code ? ' sel' : '')} tabIndex={0}
+                    onClick={() => { setOpen(i.code); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                    onKeyDown={(e) => e.key === 'Enter' && setOpen(i.code)}>
+                    <td data-l="Item"><b>{i.name}</b></td>
+                    <td data-l="Barcode">{i.code}</td>
+                    <td data-l="Category">{i.category}</td>
+                    <td data-l="Rack no.">{i.rack_no}</td>
+                    <td data-l="In stock" className={'num' + (isLow(i) ? ' low' : Number(i.balance) <= 0 ? ' zero' : '')}>
+                      {fmt(i.balance)} {i.unit}{isLow(i) ? ' ⚠' : ''}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        <p className="note">Click a product to see its details and history.</p>
+      </div>
+    </section>
+  );
+}
+
+function Details({ item, isAdmin, onClose, onEntry, say }) {
+  const [hist, setHist] = useState(null);
+  const [edit, setEdit] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setHist(null);
+    setEdit(null);
+    supabase
+      .from('movements')
+      .select('id, type, qty, party, doc_no, rack_no, note, created_at, profiles(full_name)')
+      .eq('code', item.code)
+      .order('created_at', { ascending: false })
+      .limit(500)
+      .then(({ data, error }) => setHist(error ? [] : data));
+  }, [item.code, item.balance]);
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!edit.name.trim()) return say('Item name can’t be empty.', true);
+    setBusy(true);
+    const { error } = await supabase.from('items').update({
+      name: edit.name.trim(), category: edit.category || null, unit: edit.unit,
+      rack_no: edit.rack_no.trim().toUpperCase() || null, min_stock: Number(edit.min_stock) || 0,
+    }).eq('code', item.code);
+    setBusy(false);
+    if (error) return say('Could not update: ' + error.message, true);
+    say('Product details updated');
+    setEdit(null);
+  }
+
+  function exportHistory() {
+    downloadCsv(`${item.code}-history.csv`, [
+      ['Date time', 'Type', 'Qty', 'Unit', 'Party', 'Doc no.', 'Rack no.', 'Remarks', 'Entered by'],
+      ...(hist || []).slice().reverse().map((m) => [when(m.created_at), m.type.toUpperCase(), m.qty, item.unit, m.party, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
+    ]);
+  }
+
+  const set = (k) => (e) => setEdit((p) => ({ ...p, [k]: e.target.value }));
+
+  return (
+    <div className="details">
+      <div className="details-top">
+        <div>
+          <div className="k">Product details</div>
+          <h2>{item.name}</h2>
+          <div className="code">Barcode {item.code}</div>
+        </div>
+        <button type="button" className="sm" onClick={onClose} aria-label="Close details">✕ Close</button>
+      </div>
+
+      {edit ? (
+        <form onSubmit={saveEdit} noValidate>
+          <div className="grid">
+            <div className="f full"><label htmlFor="d_name">Item name</label><input id="d_name" value={edit.name} onChange={set('name')} /></div>
+            <div className="f"><label htmlFor="d_cat">Category</label>
+              <select id="d_cat" value={edit.category} onChange={set('category')}><option value="">—</option>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></div>
+            <div className="f"><label htmlFor="d_unit">Unit</label>
+              <select id="d_unit" value={edit.unit} onChange={set('unit')}>{[...new Set([edit.unit, ...UNITS])].map((u) => <option key={u}>{u}</option>)}</select></div>
+            <div className="f"><label htmlFor="d_rack">Rack number</label><input id="d_rack" value={edit.rack_no} onChange={set('rack_no')} /></div>
+            <div className="f"><label htmlFor="d_min">Low-stock alert at</label><input id="d_min" type="number" min="0" value={edit.min_stock} onChange={set('min_stock')} /></div>
+          </div>
+          <div className="acts">
+            <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+            <button type="button" onClick={() => setEdit(null)}>Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <dl className="facts">
+            <div><dt>In stock</dt><dd className={isLow(item) ? 'low' : ''}>{fmt(item.balance)} {item.unit}</dd></div>
+            <div><dt>Total received</dt><dd>{fmt(item.total_in)}</dd></div>
+            <div><dt>Total issued</dt><dd>{fmt(item.total_out)}</dd></div>
+            <div><dt>Category</dt><dd>{item.category || '—'}</dd></div>
+            <div><dt>Rack no.</dt><dd>{item.rack_no || '—'}</dd></div>
+            <div><dt>Low-stock alert</dt><dd>{Number(item.min_stock) > 0 ? fmt(item.min_stock) : 'Off'}</dd></div>
+            <div><dt>Registered on</dt><dd>{new Date(item.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</dd></div>
+          </dl>
+          <div className="acts">
+            <button type="button" className="primary in-btn" onClick={() => onEntry(item.code, 'in')}>▼ Stock IN</button>
+            <button type="button" className="primary out-btn" onClick={() => onEntry(item.code, 'out')} disabled={Number(item.balance) <= 0}>▲ Stock OUT</button>
+            {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '' })}>Edit details</button>}
+            <button type="button" onClick={exportHistory} disabled={!hist?.length}>Download history</button>
+          </div>
+        </>
+      )}
+
+      <h3 className="sub">History</h3>
+      {hist === null ? <div className="empty">Loading history…</div> : !hist.length ? <div className="empty">No entries yet.</div> : (
+        <div className="scroll hist">
+          <table className="stack">
+            <thead><tr><th>When</th><th>Type</th><th className="num">Qty</th><th>Party</th><th>Doc no.</th><th>Rack</th><th>By</th></tr></thead>
+            <tbody>
+              {hist.map((m) => (
+                <tr key={m.id}>
+                  <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
+                  <td data-l="Type"><span className={'pill ' + (m.type === 'in' ? 'pin' : 'pout')}>{m.type === 'in' ? 'IN' : 'OUT'}</span></td>
+                  <td data-l="Qty" className="num">{fmt(m.qty)}</td>
+                  <td data-l="Party">{m.party}{m.note && <div className="note">{m.note}</div>}</td>
+                  <td data-l="Doc no.">{m.doc_no}</td>
+                  <td data-l="Rack">{m.rack_no}</td>
+                  <td data-l="By">{m.profiles?.full_name}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

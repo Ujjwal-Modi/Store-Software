@@ -2,11 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { UNITS, fmt } from '@/lib/format';
+import { CATEGORIES, UNITS, fmt } from '@/lib/format';
 
 export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn }) {
   const isIn = mode === 'in';
-  const [f, setF] = useState({ name: '', unit: 'pcs', category: '', min_stock: '', qty: '', party: '', vehicle: '', doc_no: '', batch: '', note: '' });
+  const [f, setF] = useState({
+    name: '', unit: 'pcs', category: '', min_stock: '',
+    qty: '', party: '', doc_no: '', rack_no: item?.rack_no || '', note: '',
+  });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const first = useRef(null);
@@ -22,7 +25,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
         <div className="code">Barcode {code}</div>
         <p className="err">This barcode has never been received, so it can&apos;t go out. Record a Stock IN for it first.</p>
         <div className="acts">
-          <button type="button" className="primary" style={{ background: 'var(--in)' }} onClick={onSwitchIn}>Switch to Stock IN</button>
+          <button type="button" className="primary in-btn" onClick={onSwitchIn}>Switch to Stock IN</button>
           <button type="button" onClick={onCancel}>Cancel</button>
         </div>
       </div>
@@ -33,35 +36,36 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     e.preventDefault();
     setErr('');
     const qty = Number(f.qty);
-    if (!(qty > 0)) return setErr('Enter a quantity greater than zero.');
     if (!item && !f.name.trim()) return setErr('Enter the item name.');
+    if (!item && !f.category) return setErr('Choose a category.');
+    if (!(qty > 0)) return setErr('Enter a quantity greater than zero.');
     if (!isIn && qty > Number(item.balance)) return setErr(`Only ${fmt(item.balance)} ${item.unit} in stock. You can't send out ${fmt(qty)}.`);
 
     setBusy(true);
+    const rack = f.rack_no.trim().toUpperCase() || null;
     let unit = item?.unit;
     let name = item?.name;
     if (!item) {
       unit = f.unit;
       name = f.name.trim();
       const { error } = await supabase.from('items').insert({
-        code, name, unit, category: f.category.trim() || null, min_stock: Number(f.min_stock) || 0, created_by: userId,
+        code, name, unit, category: f.category, rack_no: rack, min_stock: Number(f.min_stock) || 0, created_by: userId,
       });
       if (error && error.code !== '23505') { setBusy(false); return setErr('Could not save the item: ' + error.message); }
     }
     const { error } = await supabase.from('movements').insert({
       code, type: mode, qty,
       party: f.party.trim() || null,
-      vehicle: f.vehicle.trim().toUpperCase() || null,
       doc_no: f.doc_no.trim() || null,
-      batch: f.batch.trim() || null,
+      rack_no: isIn ? rack : item?.rack_no || null,
       note: f.note.trim() || null,
       created_by: userId,
     });
     setBusy(false);
     if (error) {
-      return setErr(/Not enough stock/.test(error.message) ? error.message + '. Someone may have just dispatched this item.' : 'Could not save: ' + error.message);
+      return setErr(/Not enough stock/.test(error.message) ? error.message + '. Someone may have just issued this item.' : 'Could not save: ' + error.message);
     }
-    onSaved(`Saved: ${isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}. Ready for the next scan.`);
+    onSaved(`Saved: ${isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}`);
   }
 
   const low = item && item.min_stock > 0 && Number(item.balance) <= Number(item.min_stock);
@@ -72,11 +76,11 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       {item ? (
         <>
           <h2>{item.name}</h2>
-          <div className="code">Barcode {code}{item.category ? ' · ' + item.category : ''}</div>
+          <div className="code">Barcode {code}{item.category ? ' · ' + item.category : ''}{item.rack_no ? ' · Rack ' + item.rack_no : ''}</div>
           <div className="bal">
             <div><span className="k">In stock now</span><b className={low ? 'low' : ''}>{fmt(item.balance)} {item.unit}</b></div>
             <div><span className="k">Total received</span><b>{fmt(item.total_in)}</b></div>
-            <div><span className="k">Total dispatched</span><b>{fmt(item.total_out)}</b></div>
+            <div><span className="k">Total issued</span><b>{fmt(item.total_out)}</b></div>
           </div>
         </>
       ) : (
@@ -86,9 +90,13 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           <p className="note">Fill in the item details once. Next time this barcode is scanned they appear automatically.</p>
           <div className="grid">
             <div className="f full"><label htmlFor="i_name">Item name <i>*</i></label><input id="i_name" ref={first} value={f.name} onChange={set('name')} /></div>
+            <div className="f"><label htmlFor="i_cat">Category <i>*</i></label>
+              <select id="i_cat" value={f.category} onChange={set('category')}>
+                <option value="">Choose…</option>
+                {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+              </select></div>
             <div className="f"><label htmlFor="i_unit">Unit</label>
               <select id="i_unit" value={f.unit} onChange={set('unit')}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></div>
-            <div className="f"><label htmlFor="i_cat">Category</label><input id="i_cat" placeholder="e.g. Finished goods" value={f.category} onChange={set('category')} /></div>
             <div className="f"><label htmlFor="i_min">Low-stock alert at</label><input id="i_min" type="number" min="0" inputMode="numeric" placeholder="Optional" value={f.min_stock} onChange={set('min_stock')} /></div>
           </div>
         </>
@@ -97,11 +105,12 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       <div className="grid">
         <div className="f"><label htmlFor="e_qty">Quantity <i>*</i></label>
           <input id="e_qty" ref={item ? first : null} className="big" type="number" min="1" step="any" inputMode="decimal" value={f.qty} onChange={set('qty')} /></div>
-        <div className="f"><label htmlFor="e_party">{isIn ? 'Received from (supplier)' : 'Sent to (party / destination)'}</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
-        <div className="f"><label htmlFor="e_veh">Vehicle number</label><input id="e_veh" placeholder="e.g. UP65 AB 1234" value={f.vehicle} onChange={set('vehicle')} /></div>
-        <div className="f"><label htmlFor="e_doc">{isIn ? 'Invoice / GRN no.' : 'Challan / invoice no.'}</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
-        <div className="f"><label htmlFor="e_batch">Batch / lot</label><input id="e_batch" value={f.batch} onChange={set('batch')} /></div>
-        <div className="f"><label htmlFor="e_note">Remarks</label><input id="e_note" value={f.note} onChange={set('note')} /></div>
+        {isIn
+          ? <div className="f"><label htmlFor="e_rack">Rack number</label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
+          : <div className="f"><label>Rack number</label><input value={item?.rack_no || '—'} readOnly tabIndex={-1} /></div>}
+        <div className="f"><label htmlFor="e_party">{isIn ? 'Received from (supplier)' : 'Issued to (person / department)'}</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
+        <div className="f"><label htmlFor="e_doc">{isIn ? 'Invoice / GRN no.' : 'Slip / challan no.'}</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
+        <div className="f full"><label htmlFor="e_note">Remarks</label><input id="e_note" value={f.note} onChange={set('note')} /></div>
       </div>
       {err && <p className="err">{err}</p>}
       <div className="acts">

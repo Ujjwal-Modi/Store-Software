@@ -1,4 +1,4 @@
-# Barcode Stock Register: setup guide
+# Teakay Stock Register: setup guide
 
 A website that records stock **IN** and stock **OUT** when you scan a barcode. The stock balance updates live on every screen.
 
@@ -26,6 +26,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 1. In the left menu, open **SQL Editor** and click **New query**.
 2. Open `supabase/schema.sql` from the project folder. Copy **all** of it and paste it in.
 3. Click **Run**. You should see *"Success. No rows returned."*
+
+> **Already ran `schema.sql` before the rack-number update?** Also run `supabase/update-2-rack-number.sql` once in the SQL Editor. It adds rack numbers without touching existing data.
 
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
@@ -138,10 +140,10 @@ From the same screen you can also **rename** a user, **reset a password**, **cha
 ### Step 12: Your first stock entry
 1. Make sure **Stock IN** is selected.
 2. Scan a barcode, or type it and press Enter.
-3. It's a new item, so enter its name, unit and category once.
-4. Enter the quantity and other details, then click **Save**.
+3. It's a new item, so enter its name, category (Mechanical, Electrical, Stationery, Assets, General or Medical) and unit once.
+4. Enter the quantity and rack number, then click **Save**.
 
-The item now appears in **Current stock**.
+The item now appears under **All products**.
 
 ---
 
@@ -149,12 +151,13 @@ The item now appears in **Current stock**.
 
 | Task | How |
 |---|---|
-| Goods arrive | **Stock IN** → scan → quantity, supplier, vehicle, invoice → Save |
-| Goods leave | **Stock OUT** → scan → quantity, party, vehicle, challan → Save |
+| Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice → Save |
+| Goods issued | **Stock OUT** → scan → quantity, issued to, slip no. → Save |
+| Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock or category → click a product for its details and history |
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
 | Phone/laptop camera | **Scan with camera** → allow camera access |
 | Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates. |
-| Report for Excel | **Download CSV** on Current stock or Movement log |
+| Report for Excel | **Download CSV** on All products (downloads what the filters show), on a product's history, or on the Movement log |
 
 The app refuses a Stock OUT that is more than the stock available, even if two people scan the same item at the same moment.
 
@@ -177,6 +180,8 @@ The app refuses a Stock OUT that is more than the stock available, even if two p
 
 - **Your own address:** in Vercel, go to **Settings → Domains** and add e.g. `stock.teakay.co.in`. Then add the DNS record Vercel shows you at your domain provider (Hostinger).
 - **Making changes later:** edit the files, then run `git add .`, `git commit -m "change"` and `git push`. Vercel redeploys automatically.
+- **Change brand colours:** edit `--brand` and `--brand-2` at the top of `app/globals.css`.
+- **Logo:** the app shows `public/teakay-logo.png`. Replace that file to change it.
 - **Backups:** the free Supabase plan doesn't give you downloadable backups. Download both CSVs every week, or move to Supabase Pro for daily automatic backups.
 - **Run on your own computer:** run `npm install`, copy `.env.example` to `.env.local`, paste in the 3 keys, run `npm run dev`, and open http://localhost:3000
 
@@ -189,13 +194,16 @@ app/page.js                      login check → main screen
 app/layout.js, app/globals.css   page shell and styles
 app/api/admin/users/             server API that creates and updates logins (uses the secret key)
 components/Login.js              sign-in screen
-components/Register.js           main screen: IN/OUT mode, scan box, stock table, movement log
+components/Register.js           app bar + Stock entry screen: IN/OUT mode, scan box, movement log
+components/Products.js           All products: search, filters, product details and history, CSV
+components/Logo.js               Teakay logo (public/teakay-logo.png)
 components/EntryForm.js          IN / OUT entry slip
 components/CameraScanner.js      live camera barcode scanning
 components/AdminUsers.js         Manage users screen (admins only)
 lib/supabase.js                  database connection (browser)
 lib/supabaseAdmin.js             admin connection (server only)
 lib/format.js                    number/date formatting, CSV download
-supabase/schema.sql              run once in Supabase SQL Editor
+supabase/schema.sql              run once in Supabase SQL Editor (new setups)
+supabase/update-2-rack-number.sql  run once if you set up before rack numbers were added
 .env.example                     list of the 3 keys
 ```
