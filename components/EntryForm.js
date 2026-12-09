@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, fmt } from '@/lib/format';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, plants = [], designations = [] }) {
   const isIn = mode === 'in';
   const [f, setF] = useState({
     name: '', unit: 'pcs', category: '', min_stock: '',
-    qty: '', party: '', doc_no: '', rack_no: item?.rack_no || '', note: '',
+    qty: '', party: '', designation: '', plant: '', doc_no: '', rack_no: item?.rack_no || '', note: '',
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,8 +56,10 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     const { error } = await supabase.from('movements').insert({
       code, type: mode, qty,
       party: f.party.trim() || null,
-      doc_no: f.doc_no.trim() || null,
-      rack_no: isIn ? rack : item?.rack_no || null,
+      designation: isIn ? null : f.designation.trim() || null,
+      plant: isIn ? null : f.plant.trim() || null,
+      doc_no: isIn ? f.doc_no.trim() || null : null,
+      rack_no: isIn ? rack : item?.rack_no || null, // OUT keeps the item's rack quietly, for the rack filter
       note: f.note.trim() || null,
       created_by: userId,
     });
@@ -105,11 +107,23 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       <div className="grid">
         <div className="f"><label htmlFor="e_qty">Quantity <i>*</i></label>
           <input id="e_qty" ref={item ? first : null} className="big" type="number" min="1" step="any" inputMode="decimal" value={f.qty} onChange={set('qty')} /></div>
-        {isIn
-          ? <div className="f"><label htmlFor="e_rack">Rack number</label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
-          : <div className="f"><label>Rack number</label><input value={item?.rack_no || '—'} readOnly tabIndex={-1} /></div>}
-        <div className="f"><label htmlFor="e_party">{isIn ? 'Received from (supplier)' : 'Issued to (person / department)'}</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
-        <div className="f"><label htmlFor="e_doc">{isIn ? 'Invoice / GRN no.' : 'Slip / challan no.'}</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
+        {isIn ? (
+          <>
+            <div className="f"><label htmlFor="e_rack">Rack number</label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
+            <div className="f"><label htmlFor="e_party">Received from (supplier)</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
+            <div className="f"><label htmlFor="e_doc">Invoice / GRN no.</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
+          </>
+        ) : (
+          <>
+            <div className="f"><label htmlFor="e_party">Issued to (person name)</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
+            <div className="f"><label htmlFor="e_desig">Designation</label>
+              <input id="e_desig" list="dl_desig" placeholder="e.g. Fitter, Supervisor" value={f.designation} onChange={set('designation')} />
+              <datalist id="dl_desig">{designations.map((d) => <option key={d} value={d} />)}</datalist></div>
+            <div className="f"><label htmlFor="e_plant">Plant name</label>
+              <input id="e_plant" list="dl_plant" value={f.plant} onChange={set('plant')} />
+              <datalist id="dl_plant">{plants.map((p) => <option key={p} value={p} />)}</datalist></div>
+          </>
+        )}
         <div className="f full"><label htmlFor="e_note">Remarks</label><input id="e_note" value={f.note} onChange={set('note')} /></div>
       </div>
       {err && <p className="err">{err}</p>}

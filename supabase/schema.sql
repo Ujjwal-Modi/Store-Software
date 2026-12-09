@@ -66,6 +66,8 @@ create table if not exists public.movements (
 -- Columns added in later updates (so re-running this file on an older database also works)
 alter table public.items     add column if not exists rack_no text;
 alter table public.movements add column if not exists rack_no text;
+alter table public.movements add column if not exists designation text;   -- OUT: designation of the person
+alter table public.movements add column if not exists plant text;         -- OUT: plant name
 
 create index if not exists movements_code_idx    on public.movements (code);
 create index if not exists movements_created_idx on public.movements (created_at desc);

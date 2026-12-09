@@ -28,6 +28,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 3. Click **Run**. You should see *"Success. No rows returned."*
 
 > **Already ran `schema.sql` before the rack-number update?** Also run `supabase/update-2-rack-number.sql` once in the SQL Editor. It adds rack numbers without touching existing data.
+>
+> **Set up before Designation / Plant name were added to Stock OUT?** Also run `supabase/update-3-designation-plant.sql` once in the SQL Editor.
 
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
@@ -152,8 +154,8 @@ The item now appears under **All products**.
 | Task | How |
 |---|---|
 | Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice → Save |
-| Goods issued | **Stock OUT** → scan → quantity, issued to, slip no. → Save |
-| Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock or category → click a product for its details and history |
+| Goods issued | **Stock OUT** → scan → quantity, issued to, designation, plant name → Save |
+| Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock, category or rack → click a product for its details and history |
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
 | Phone/laptop camera | **Scan with camera** → allow camera access |
 | Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates. |
@@ -205,5 +207,6 @@ lib/supabaseAdmin.js             admin connection (server only)
 lib/format.js                    number/date formatting, CSV download
 supabase/schema.sql              run once in Supabase SQL Editor (new setups)
 supabase/update-2-rack-number.sql  run once if you set up before rack numbers were added
+supabase/update-3-designation-plant.sql  run once if you set up before Designation / Plant name were added
 .env.example                     list of the 3 keys
 ```

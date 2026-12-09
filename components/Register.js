@@ -9,7 +9,7 @@ import AdminUsers from './AdminUsers';
 import Products from './Products';
 import Logo from './Logo';
 
-const MOVE_FIELDS = 'id, code, type, qty, party, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
+const MOVE_FIELDS = 'id, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
 
 export default function Register({ session }) {
   const userId = session.user.id;
@@ -24,6 +24,7 @@ export default function Register({ session }) {
   const [camera, setCamera] = useState(false);
   const [toast, setToast] = useState(null);
   const [lf, setLf] = useState('');
+  const [rf, setRf] = useState(''); // rack filter for the log
   const [armed, setArmed] = useState(null);
   const scanRef = useRef(null);
   const timer = useRef(null);
@@ -68,6 +69,10 @@ export default function Register({ session }) {
 
   const byCode = useMemo(() => Object.fromEntries(stock.map((i) => [i.code, i])), [stock]);
   const isAdmin = profile?.role === 'admin';
+  const uniq = (arr) => [...new Set(arr.map((v) => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const racks = useMemo(() => uniq([...stock.map((i) => i.rack_no), ...moves.map((m) => m.rack_no)]), [stock, moves]);
+  const plants = useMemo(() => uniq(moves.map((m) => m.plant)), [moves]);
+  const designations = useMemo(() => uniq(moves.map((m) => m.designation)), [moves]);
 
   const openEntry = useCallback((code) => {
     setCurrent(code);
@@ -110,18 +115,24 @@ export default function Register({ session }) {
     else { say('Entry removed. Stock recalculated.'); load(); }
   }
 
+  // Entry's own rack, or the item's current rack for older entries saved without one
+  function rackMatch(m) {
+    if (!rf) return true;
+    return (m.rack_no || byCode[m.code]?.rack_no || '').trim().toUpperCase() === rf.toUpperCase();
+  }
+
   async function exportLog() {
     const { data, error } = await supabase.from('movements').select(MOVE_FIELDS).order('created_at').range(0, 49999);
     if (error) return say('Export failed: ' + error.message, true);
-    downloadCsv(`movement-log-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Party', 'Doc no.', 'Rack no.', 'Remarks', 'Entered by'],
-      ...data.map((m) => [when(m.created_at), m.type.toUpperCase(), m.items?.name, m.code, m.qty, m.items?.unit, m.party, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
+    downloadCsv(`movement-log${rf ? '-rack-' + rf : ''}-${new Date().toLocaleDateString('en-CA')}.csv`, [
+      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Supplier / Issued to', 'Designation', 'Plant', 'Invoice / GRN no.', 'Rack no.', 'Remarks', 'Entered by'],
+      ...data.filter(rackMatch).map((m) => [when(m.created_at), m.type.toUpperCase(), m.items?.name, m.code, m.qty, m.items?.unit, m.party, m.designation, m.plant, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
     ]);
   }
 
   const lowCount = stock.filter((i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock)).length;
   const t0 = startOfToday();
-  const shownMoves = moves.filter((m) => !lf || (lf === 'today' ? new Date(m.created_at) >= t0 : m.type === lf));
+  const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0 : m.type === lf)));
   const tab = (v, label) => (
     <button type="button" className={'tab' + (view === v ? ' on' : '')} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)}>{label}</button>
   );
@@ -181,6 +192,8 @@ export default function Register({ session }) {
                   onSaved={(msg) => { say(msg); closeEntry(); load(); }}
                   onCancel={closeEntry}
                   onSwitchIn={() => setMode('in')}
+                  plants={plants}
+                  designations={designations}
                 />
               </div>
             </section>
@@ -203,6 +216,10 @@ export default function Register({ session }) {
                   <select aria-label="Filter log" value={lf} onChange={(e) => setLf(e.target.value)}>
                     <option value="">All entries</option><option value="in">IN only</option><option value="out">OUT only</option><option value="today">Today only</option>
                   </select>
+                  <select aria-label="Filter by rack" value={rf} onChange={(e) => setRf(e.target.value)}>
+                    <option value="">All racks</option>
+                    {racks.map((r) => <option key={r} value={r}>Rack {r}</option>)}
+                  </select>
                   <button type="button" onClick={exportLog}>Download CSV</button>
                 </div>
               </div>
@@ -211,7 +228,7 @@ export default function Register({ session }) {
                 : (
                   <div className="scroll">
                     <table className="stack">
-                      <thead><tr><th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th>Party</th><th>Doc no.</th><th>Rack</th><th>By</th>{isAdmin && <th />}</tr></thead>
+                      <thead><tr><th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th>Supplier / Issued to</th><th>Plant</th><th>Invoice no.</th><th>Rack</th><th>By</th>{isAdmin && <th />}</tr></thead>
                       <tbody>
                         {shownMoves.map((m) => (
                           <tr key={m.id}>
@@ -219,8 +236,9 @@ export default function Register({ session }) {
                             <td data-l="Type"><span className={'pill ' + (m.type === 'in' ? 'pin' : 'pout')}>{m.type === 'in' ? 'IN' : 'OUT'}</span></td>
                             <td data-l="Item">{m.items?.name || m.code}{m.note && <div className="note">{m.note}</div>}</td>
                             <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
-                            <td data-l="Party">{m.party}</td>
-                            <td data-l="Doc no.">{m.doc_no}</td>
+                            <td data-l="Supplier / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
+                            <td data-l="Plant">{m.plant}</td>
+                            <td data-l="Invoice no.">{m.doc_no}</td>
                             <td data-l="Rack">{m.rack_no}</td>
                             <td data-l="By">{m.profiles?.full_name}</td>
                             {isAdmin && <td><button type="button" className="sm danger" onClick={() => removeMove(m.id)}>{armed === m.id ? 'Confirm remove' : 'Remove'}</button></td>}
@@ -236,7 +254,7 @@ export default function Register({ session }) {
         </>
       )}
 
-      {view === 'products' && <Products stock={stock} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say} />}
+      {view === 'products' && <Products stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say} />}
       {view === 'users' && isAdmin && <AdminUsers myId={userId} />}
 
       {toast && <div className={'toast' + (toast.bad ? ' bad' : '')} role="status" onClick={() => setToast(null)}>{toast.text}</div>}

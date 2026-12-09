@@ -6,16 +6,18 @@ import { CATEGORIES, UNITS, fmt, when, downloadCsv } from '@/lib/format';
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-export default function Products({ stock, loaded, isAdmin, onEntry, say }) {
+export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say }) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all');
   const [cat, setCat] = useState('');
+  const [rack, setRack] = useState('');
   const [open, setOpen] = useState(null); // barcode of product whose details are open
 
   const ql = q.trim().toLowerCase();
   const list = stock.filter((i) => {
     if (ql && !(i.name.toLowerCase().includes(ql) || i.code.toLowerCase().includes(ql) || (i.rack_no || '').toLowerCase().includes(ql))) return false;
     if (cat && i.category !== cat) return false;
+    if (rack && (i.rack_no || '').trim().toUpperCase() !== rack.toUpperCase()) return false;
     if (show === 'in') return Number(i.balance) > 0;
     if (show === 'out') return Number(i.balance) <= 0;
     if (show === 'low') return isLow(i);
@@ -49,6 +51,10 @@ export default function Products({ stock, loaded, isAdmin, onEntry, say }) {
           <select aria-label="Category filter" value={cat} onChange={(e) => setCat(e.target.value)}>
             <option value="">All categories</option>
             {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+          </select>
+          <select aria-label="Rack filter" value={rack} onChange={(e) => setRack(e.target.value)}>
+            <option value="">All racks</option>
+            {racks.map((r) => <option key={r} value={r}>Rack {r}</option>)}
           </select>
         </div>
 
@@ -93,7 +99,7 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
     setEdit(null);
     supabase
       .from('movements')
-      .select('id, type, qty, party, doc_no, rack_no, note, created_at, profiles(full_name)')
+      .select('id, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, profiles(full_name)')
       .eq('code', item.code)
       .order('created_at', { ascending: false })
       .limit(500)
@@ -116,8 +122,8 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
 
   function exportHistory() {
     downloadCsv(`${item.code}-history.csv`, [
-      ['Date time', 'Type', 'Qty', 'Unit', 'Party', 'Doc no.', 'Rack no.', 'Remarks', 'Entered by'],
-      ...(hist || []).slice().reverse().map((m) => [when(m.created_at), m.type.toUpperCase(), m.qty, item.unit, m.party, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
+      ['Date time', 'Type', 'Qty', 'Unit', 'Supplier / Issued to', 'Designation', 'Plant', 'Invoice / GRN no.', 'Rack no.', 'Remarks', 'Entered by'],
+      ...(hist || []).slice().reverse().map((m) => [when(m.created_at), m.type.toUpperCase(), m.qty, item.unit, m.party, m.designation, m.plant, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
     ]);
   }
 
@@ -174,15 +180,16 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
       {hist === null ? <div className="empty">Loading history…</div> : !hist.length ? <div className="empty">No entries yet.</div> : (
         <div className="scroll hist">
           <table className="stack">
-            <thead><tr><th>When</th><th>Type</th><th className="num">Qty</th><th>Party</th><th>Doc no.</th><th>Rack</th><th>By</th></tr></thead>
+            <thead><tr><th>When</th><th>Type</th><th className="num">Qty</th><th>Supplier / Issued to</th><th>Plant</th><th>Invoice no.</th><th>Rack</th><th>By</th></tr></thead>
             <tbody>
               {hist.map((m) => (
                 <tr key={m.id}>
                   <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                   <td data-l="Type"><span className={'pill ' + (m.type === 'in' ? 'pin' : 'pout')}>{m.type === 'in' ? 'IN' : 'OUT'}</span></td>
                   <td data-l="Qty" className="num">{fmt(m.qty)}</td>
-                  <td data-l="Party">{m.party}{m.note && <div className="note">{m.note}</div>}</td>
-                  <td data-l="Doc no.">{m.doc_no}</td>
+                  <td data-l="Supplier / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                  <td data-l="Plant">{m.plant}</td>
+                  <td data-l="Invoice no.">{m.doc_no}</td>
                   <td data-l="Rack">{m.rack_no}</td>
                   <td data-l="By">{m.profiles?.full_name}</td>
                 </tr>

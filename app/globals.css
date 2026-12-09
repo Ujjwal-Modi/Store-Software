@@ -179,7 +179,7 @@ tr.click:hover { background: var(--blush); }
 
 /* All products */
 .count { font: 500 15px var(--font-body); text-transform: none; letter-spacing: 0; color: var(--muted); margin-left: 6px; }
-.filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 14px; }
+.filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 14px; }
 .filters input, .filters select { min-height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); width: 100%; }
 @media (max-width: 600px) { .filters { grid-template-columns: 1fr 1fr; } .filters input { grid-column: 1 / -1; } }
 tr.sel { background: var(--rose) !important; box-shadow: inset 4px 0 0 var(--red); }
