@@ -64,10 +64,10 @@ th { font-size: 13px; color: var(--muted); font-weight: 600; background: var(--b
 .ghost { min-height: 36px; background: transparent; font-size: 14px; }
 
 /* Dark navigation bar with section tabs */
-.navbar { background: var(--ink); position: sticky; top: 0; z-index: 20; }
+.navbar { background: var(--paper); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
 .navbar .tabs { display: flex; gap: 4px; padding: 6px max(5vw, 16px); overflow-x: auto; }
-.tab { flex: none; border: 0; background: transparent; color: var(--bar-text); min-height: 40px; padding: 0 18px; }
-.tab:hover:not(:disabled) { background: rgba(255,255,255,.08); color: #fff; }
+.tab { flex: none; border: 0; background: transparent; color: var(--muted); font-weight: 600; min-height: 40px; padding: 0 18px; }
+.tab:hover:not(:disabled) { background: var(--blush); color: var(--red); }
 .tab.on, .tab.on:hover { background: var(--red); color: #fff; }
 @media (max-width: 760px) {
   .apptitle { display: none; }
