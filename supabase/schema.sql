@@ -413,6 +413,15 @@ do $$ begin
   alter publication supabase_realtime add table public.gate_pass_items;
 exception when duplicate_object then null; end $$;
 
+-- ---------- Server access (secret / service_role key) ----------
+grant usage on schema public to service_role;
+grant all on all tables    in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+alter default privileges in schema public grant all on tables    to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+alter default privileges in schema public grant execute on functions to service_role;
+
 -- =====================================================================
 -- AFTER creating your own login, make yourself admin (change the email):
 --   update public.profiles set role = 'admin'
