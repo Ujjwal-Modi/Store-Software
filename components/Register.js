@@ -2,18 +2,37 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { fmt, when, startOfToday, downloadCsv } from '@/lib/format';
+import { fmt, rs, when, startOfToday, downloadCsv } from '@/lib/format';
+import { gatePassPdf } from '@/lib/pdf';
 import EntryForm from './EntryForm';
 import CameraScanner from './CameraScanner';
 import AdminUsers from './AdminUsers';
 import Products from './Products';
 import Logo from './Logo';
+import Dashboard from './Dashboard';
+import Indents from './Indents';
 
-const MOVE_FIELDS = 'id, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
+const MOVE_FIELDS = 'id, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
+const OLD_FIELDS = 'id, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
+
+// Gate pass a movement is on (the link comes back as an object or a one-item list)
+const gpOf = (m) => {
+  const g = Array.isArray(m.gate_pass_items) ? m.gate_pass_items[0] : m.gate_pass_items;
+  return g ? { id: g.gate_pass_id, no: g.gate_passes?.gp_no } : null;
+};
 
 export default function Register({ session }) {
   const userId = session.user.id;
-  const [view, setView] = useState('scan'); // scan | products | users
+  const [view, setView] = useState('dash'); // dash | scan | indent | products | users
+  const [indents, setIndents] = useState([]);
+  const [version, setVersion] = useState(0);
+  const [indentTab, setIndentTab] = useState('pending');
+  const [prodShow, setProdShow] = useState('all');
+  const [gpSel, setGpSel] = useState(() => new Set());
+  const [vehicle, setVehicle] = useState('');
+  const [gpNote, setGpNote] = useState('');
+  const [gpBusy, setGpBusy] = useState(false);
+  const [needsUpdate, setNeedsUpdate] = useState(false);
   const [mode, setMode] = useState('in');
   const [stock, setStock] = useState([]);
   const [moves, setMoves] = useState([]);
@@ -38,15 +57,25 @@ export default function Register({ session }) {
   }, []);
 
   const load = useCallback(async () => {
-    const [s, m, t] = await Promise.all([
+    let [s, m, t, ix] = await Promise.all([
       supabase.from('stock_balance').select('*').order('name'),
       supabase.from('movements').select(MOVE_FIELDS).order('created_at', { ascending: false }).limit(300),
       supabase.from('movements').select('type, qty').gte('created_at', startOfToday().toISOString()),
+      supabase.from('indents').select('*, profiles(full_name)').order('id', { ascending: false }).limit(3000),
     ]);
+    // Database not updated yet: keep the old screens working and say what to run
+    const missing = ix.error || m.error;
+    if (missing) {
+      setNeedsUpdate(true);
+      if (m.error) m = await supabase.from('movements').select(OLD_FIELDS).order('created_at', { ascending: false }).limit(300);
+      ix = { data: [] };
+    } else setNeedsUpdate(false);
     const err = s.error || m.error || t.error;
     if (err) return say('Could not load data: ' + err.message, true);
     setStock(s.data);
     setMoves(m.data);
+    setIndents(ix.data);
+    setVersion((v) => v + 1);
     const tt = { in: 0, out: 0 };
     for (const r of t.data) tt[r.type] += Number(r.qty);
     setToday(tt);
@@ -61,6 +90,8 @@ export default function Register({ session }) {
       .channel('stock-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'movements' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'indents' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_pass_items' }, reload)
       .subscribe();
     return () => { clearTimeout(timer.current); clearTimeout(toastTimer.current); supabase.removeChannel(ch); };
   }, [load, userId]);
@@ -71,7 +102,8 @@ export default function Register({ session }) {
   const isAdmin = profile?.role === 'admin';
   const uniq = (arr) => [...new Set(arr.map((v) => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const racks = useMemo(() => uniq([...stock.map((i) => i.rack_no), ...moves.map((m) => m.rack_no)]), [stock, moves]);
-  const plants = useMemo(() => uniq(moves.map((m) => m.plant)), [moves]);
+  const pendingIndents = useMemo(() => indents.filter((i) => i.status === 'pending').sort((a, b) => a.id - b.id), [indents]);
+  const myName = profile?.full_name || session.user.email;
   const designations = useMemo(() => uniq(moves.map((m) => m.designation)), [moves]);
 
   const openEntry = useCallback((code) => {
@@ -125,16 +157,48 @@ export default function Register({ session }) {
     const { data, error } = await supabase.from('movements').select(MOVE_FIELDS).order('created_at').range(0, 49999);
     if (error) return say('Export failed: ' + error.message, true);
     downloadCsv(`movement-log${rf ? '-rack-' + rf : ''}-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Supplier / Issued to', 'Designation', 'Plant', 'Invoice / GRN no.', 'Rack no.', 'Remarks', 'Entered by'],
-      ...data.filter(rackMatch).map((m) => [when(m.created_at), m.type.toUpperCase(), m.items?.name, m.code, m.qty, m.items?.unit, m.party, m.designation, m.plant, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
+      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Supplier / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Rack no.', 'Remarks', 'Entered by'],
+      ...data.filter(rackMatch).map((m) => [when(m.created_at), m.type.toUpperCase(), m.items?.name, m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.rack_no, m.note, m.profiles?.full_name]),
     ]);
+  }
+
+  // ---- Gate pass: tick several stock OUT entries, then make one gate pass PDF ----
+  function toggleGp(id) {
+    setGpSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  }
+  function selectTodayOuts() {
+    const t = startOfToday();
+    setGpSel(new Set(moves.filter((m) => m.type === 'out' && !gpOf(m) && new Date(m.created_at) >= t).map((m) => m.id)));
+  }
+  async function printGatePass(id) {
+    const { data, error } = await supabase.from('gate_pass_items')
+      .select('movement_id, gate_passes(*), movements(code, qty, party, designation, plant, place, note, created_at, items(name, unit))')
+      .eq('gate_pass_id', id);
+    if (error || !data?.length) return say('Could not load the gate pass: ' + (error?.message || 'not found'), true);
+    const lines = data.map((r) => r.movements).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    try { await gatePassPdf(data[0].gate_passes, lines, myName); }
+    catch (e) { say('Could not make the PDF: ' + e.message, true); }
+  }
+  async function createGatePass() {
+    if (!gpSel.size) return;
+    setGpBusy(true);
+    const { data, error } = await supabase.rpc('create_gate_pass', { p_movements: [...gpSel], p_vehicle: vehicle, p_note: gpNote });
+    setGpBusy(false);
+    if (error) return say('Could not create the gate pass: ' + error.message, true);
+    const gp = Array.isArray(data) ? data[0] : data;
+    setGpSel(new Set());
+    setVehicle('');
+    setGpNote('');
+    say(`Gate pass ${gp.gp_no} created`);
+    load();
+    printGatePass(gp.id);
   }
 
   const lowCount = stock.filter((i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock)).length;
   const t0 = startOfToday();
   const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0 : m.type === lf)));
   const tab = (v, label) => (
-    <button type="button" className={'tab' + (view === v ? ' on' : '')} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)}>{label}</button>
+    <button type="button" className={'tab' + (view === v ? ' on' : '')} aria-current={view === v ? 'page' : undefined} onClick={() => { if (v === 'products') setProdShow('all'); setView(v); }}>{label}</button>
   );
 
   return (
@@ -151,11 +215,29 @@ export default function Register({ session }) {
       </header>
       <nav className="navbar" aria-label="Sections">
         <div className="wrap tabs">
+          {tab('dash', 'Dashboard')}
           {tab('scan', 'Stock entry')}
+          {tab('indent', 'Indent')}
           {tab('products', 'All products')}
           {isAdmin && tab('users', 'Manage users')}
         </div>
       </nav>
+
+      {needsUpdate && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for indents, cost and gate passes: run <code>supabase/update-4-indent-gatepass.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
+      {view === 'dash' && (
+        <Dashboard stock={stock} indents={indents} version={version} say={say}
+          onLow={() => { setProdShow('low'); setView('products'); }}
+          onIndents={(t) => { setIndentTab(t); setView('indent'); }} />
+      )}
+
+      {view === 'indent' && (
+        <Indents stock={stock} indents={indents} loaded={loaded} userId={userId} isAdmin={isAdmin} myName={myName} say={say} tab={indentTab} setTab={setIndentTab} />
+      )}
 
       {view === 'scan' && (
         <>
@@ -192,8 +274,8 @@ export default function Register({ session }) {
                   onSaved={(msg) => { say(msg); closeEntry(); load(); }}
                   onCancel={closeEntry}
                   onSwitchIn={() => setMode('in')}
-                  plants={plants}
                   designations={designations}
+                  pendingIndents={pendingIndents}
                 />
               </div>
             </section>
@@ -223,27 +305,47 @@ export default function Register({ session }) {
                   <button type="button" onClick={exportLog}>Download CSV</button>
                 </div>
               </div>
+              {!needsUpdate && (
+                <div className={'selbar gpbar' + (gpSel.size ? ' active' : '')}>
+                  {gpSel.size ? (
+                    <>
+                      <b>{gpSel.size} stock OUT {gpSel.size > 1 ? 'entries' : 'entry'} selected</b>
+                      <input placeholder="Vehicle no. (optional)" aria-label="Vehicle number" value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} />
+                      <input placeholder="Note (optional)" aria-label="Gate pass note" value={gpNote} onChange={(e) => setGpNote(e.target.value)} />
+                      <button type="button" className="primary sm out-btn" disabled={gpBusy} onClick={createGatePass}>{gpBusy ? 'Creating…' : 'Create gate pass (PDF)'}</button>
+                      <button type="button" className="sm" onClick={() => setGpSel(new Set())}>Clear</button>
+                    </>
+                  ) : (
+                    <>
+                      <span>Gate pass: tick the stock OUT entries going out together.</span>
+                      <button type="button" className="sm" onClick={selectTodayOuts}>Select today&apos;s OUT entries</button>
+                    </>
+                  )}
+                </div>
+              )}
               {!loaded ? <div className="empty">Loading log…</div>
                 : !shownMoves.length ? <div className="empty">No entries yet.</div>
                 : (
                   <div className="scroll">
                     <table className="stack">
-                      <thead><tr><th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th>Supplier / Issued to</th><th>Plant</th><th>Invoice no.</th><th>Rack</th><th>By</th>{isAdmin && <th />}</tr></thead>
+                      <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th>Supplier / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{isAdmin && <th />}</tr></thead>
                       <tbody>
-                        {shownMoves.map((m) => (
-                          <tr key={m.id}>
+                        {shownMoves.map((m) => { const gp = gpOf(m); return (
+                          <tr key={m.id} className={gpSel.has(m.id) ? 'sel' : ''}>
+                            {!needsUpdate && <td data-l="Gate pass">{m.type === 'out' && !gp && <input type="checkbox" aria-label={'Add to gate pass: ' + (m.items?.name || m.code)} checked={gpSel.has(m.id)} onChange={() => toggleGp(m.id)} />}</td>}
                             <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                             <td data-l="Type"><span className={'pill ' + (m.type === 'in' ? 'pin' : 'pout')}>{m.type === 'in' ? 'IN' : 'OUT'}</span></td>
-                            <td data-l="Item">{m.items?.name || m.code}{m.note && <div className="note">{m.note}</div>}</td>
+                            <td data-l="Item">{m.items?.name || m.code}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.note && <div className="note">{m.note}</div>}</td>
                             <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
+                            <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                             <td data-l="Supplier / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
-                            <td data-l="Plant">{m.plant}</td>
-                            <td data-l="Invoice no.">{m.doc_no}</td>
+                            <td data-l="Plant / Place">{m.plant}{m.place && <div className="note">{m.place}</div>}</td>
+                            <td data-l="Invoice / Gate pass">{m.doc_no}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id)} title="Download this gate pass again">{gp.no} ⤓</button>}</td>
                             <td data-l="Rack">{m.rack_no}</td>
                             <td data-l="By">{m.profiles?.full_name}</td>
                             {isAdmin && <td><button type="button" className="sm danger" onClick={() => removeMove(m.id)}>{armed === m.id ? 'Confirm remove' : 'Remove'}</button></td>}
                           </tr>
-                        ))}
+                        ); })}
                       </tbody>
                     </table>
                   </div>
@@ -254,7 +356,7 @@ export default function Register({ session }) {
         </>
       )}
 
-      {view === 'products' && <Products stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say} />}
+      {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say} />}
       {view === 'users' && isAdmin && <AdminUsers myId={userId} />}
 
       {toast && <div className={'toast' + (toast.bad ? ' bad' : '')} role="status" onClick={() => setToast(null)}>{toast.text}</div>}

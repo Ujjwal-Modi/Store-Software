@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { CATEGORIES, UNITS, fmt, when, downloadCsv } from '@/lib/format';
+import { CATEGORIES, UNITS, fmt, rs, when, downloadCsv } from '@/lib/format';
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say }) {
+export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all' }) {
   const [q, setQ] = useState('');
-  const [show, setShow] = useState('all');
+  const [show, setShow] = useState(initialShow);
   const [cat, setCat] = useState('');
   const [rack, setRack] = useState('');
   const [open, setOpen] = useState(null); // barcode of product whose details are open
@@ -26,8 +26,8 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
 
   function exportCsv() {
     downloadCsv(`products-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Item', 'Barcode', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Registered on'],
-      ...list.map((i) => [i.name, i.code, i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', new Date(i.created_at).toLocaleDateString('en-IN')]),
+      ['Item', 'Barcode', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value', 'Registered on'],
+      ...list.map((i) => [i.name, i.code, i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : '', new Date(i.created_at).toLocaleDateString('en-IN')]),
     ]);
   }
 
@@ -65,7 +65,7 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
           : !list.length ? <div className="empty">No products match these filters.</div>
           : (
             <table className="stack">
-              <thead><tr><th>Item</th><th>Barcode</th><th>Category</th><th>Rack no.</th><th className="num">In stock</th></tr></thead>
+              <thead><tr><th>Item</th><th>Barcode</th><th>Category</th><th>Rack no.</th><th className="num">In stock</th>{show === 'low' && <><th className="num">Required (alert level)</th><th className="num">Short by</th></>}</tr></thead>
               <tbody>
                 {list.map((i) => (
                   <tr key={i.code} className={'click' + (open === i.code ? ' sel' : '')} tabIndex={0}
@@ -78,6 +78,10 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
                     <td data-l="In stock" className={'num' + (isLow(i) ? ' low' : Number(i.balance) <= 0 ? ' zero' : '')}>
                       {fmt(i.balance)} {i.unit}{isLow(i) ? ' ⚠' : ''}
                     </td>
+                    {show === 'low' && <>
+                      <td data-l="Required" className="num">{fmt(i.min_stock)} {i.unit}</td>
+                      <td data-l="Short by" className="num low">{fmt(Math.max(Number(i.min_stock) - Number(i.balance), 0))}</td>
+                    </>}
                   </tr>
                 ))}
               </tbody>
@@ -99,11 +103,17 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
     setEdit(null);
     supabase
       .from('movements')
-      .select('id, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, profiles(full_name)')
+      .select('id, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, created_at, profiles(full_name)')
       .eq('code', item.code)
       .order('created_at', { ascending: false })
       .limit(500)
-      .then(({ data, error }) => setHist(error ? [] : data));
+      .then(async ({ data, error }) => {
+        if (!error) return setHist(data);
+        // Database not updated yet: load without the new columns
+        const old = await supabase.from('movements').select('id, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, profiles(full_name)')
+          .eq('code', item.code).order('created_at', { ascending: false }).limit(500);
+        setHist(old.error ? [] : old.data);
+      });
   }, [item.code, item.balance]);
 
   async function saveEdit(e) {
@@ -164,6 +174,7 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
             <div><dt>Total issued</dt><dd>{fmt(item.total_out)}</dd></div>
             <div><dt>Category</dt><dd>{item.category || '—'}</dd></div>
             <div><dt>Rack no.</dt><dd>{item.rack_no || '—'}</dd></div>
+            <div><dt>Last cost / unit</dt><dd>{item.last_cost != null ? rs(item.last_cost) : '—'}</dd></div>
             <div><dt>Low-stock alert</dt><dd>{Number(item.min_stock) > 0 ? fmt(item.min_stock) : 'Off'}</dd></div>
             <div><dt>Registered on</dt><dd>{new Date(item.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</dd></div>
           </dl>
@@ -180,15 +191,16 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
       {hist === null ? <div className="empty">Loading history…</div> : !hist.length ? <div className="empty">No entries yet.</div> : (
         <div className="scroll hist">
           <table className="stack">
-            <thead><tr><th>When</th><th>Type</th><th className="num">Qty</th><th>Supplier / Issued to</th><th>Plant</th><th>Invoice no.</th><th>Rack</th><th>By</th></tr></thead>
+            <thead><tr><th>When</th><th>Type</th><th className="num">Qty</th><th className="num">Rate</th><th>Supplier / Issued to</th><th>Plant / Place</th><th>Invoice no.</th><th>Rack</th><th>By</th></tr></thead>
             <tbody>
               {hist.map((m) => (
                 <tr key={m.id}>
                   <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                   <td data-l="Type"><span className={'pill ' + (m.type === 'in' ? 'pin' : 'pout')}>{m.type === 'in' ? 'IN' : 'OUT'}</span></td>
                   <td data-l="Qty" className="num">{fmt(m.qty)}</td>
+                  <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                   <td data-l="Supplier / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}{m.note && <div className="note">{m.note}</div>}</td>
-                  <td data-l="Plant">{m.plant}</td>
+                  <td data-l="Plant / Place">{m.plant}{m.place && <div className="note">{m.place}</div>}</td>
                   <td data-l="Invoice no.">{m.doc_no}</td>
                   <td data-l="Rack">{m.rack_no}</td>
                   <td data-l="By">{m.profiles?.full_name}</td>

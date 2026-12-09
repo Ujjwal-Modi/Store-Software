@@ -31,6 +31,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 >
 > **Set up before Designation / Plant name were added to Stock OUT?** Also run `supabase/update-3-designation-plant.sql` once in the SQL Editor.
 
+> **Set up before Indents, Gate pass and the Dashboard were added?** Also run `supabase/update-4-indent-gatepass.sql` once in the SQL Editor. It adds cost per unit, place, indents and gate passes without touching existing data. Until you run it, the app shows a yellow "Database update needed" note.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -153,12 +155,17 @@ The item now appears under **All products**.
 
 | Task | How |
 |---|---|
-| Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice → Save |
-| Goods issued | **Stock OUT** → scan → quantity, issued to, designation, plant name → Save |
+| See today's position | **Dashboard** (home page) → pick a date range (Today, 7 days, 30 days, this month, or From / To dates). Click **Low-stock products** or **Error indents** to open those lists. |
+| Need to buy something | **Indent** → type the product name and pick it from the list (its last cost fills in; anything not in the list becomes a new product) → quantity → **Add to list** → repeat → **Create indents**. Each product gets its own indent number (IND-00001…). Click **Download requirement file (PDF)**. |
+| Requirement file later | **Indent** → **Pending** → tick the indents → **Generate requirement file (PDF)** |
+| Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice, **cost per unit**, **indent** → Save. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. |
+| Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |
+| Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → vehicle no. → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
+| Wrong indent | Admin clicks **Cancel** on a pending indent. |
 | Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock, category or rack → click a product for its details and history |
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
 | Phone/laptop camera | **Scan with camera** → allow camera access |
-| Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates. |
+| Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates, and a linked indent goes back to pending. |
 | Report for Excel | **Download CSV** on All products (downloads what the filters show), on a product's history, or on the Movement log |
 
 The app refuses a Stock OUT that is more than the stock available, even if two people scan the same item at the same moment.
@@ -199,7 +206,11 @@ components/Login.js              sign-in screen
 components/Register.js           app bar + Stock entry screen: IN/OUT mode, scan box, movement log
 components/Products.js           All products: search, filters, product details and history, CSV
 components/Logo.js               Teakay logo (public/teakay-logo.png)
-components/EntryForm.js          IN / OUT entry slip
+components/EntryForm.js          IN / OUT entry slip (cost, indent, plant, place)
+components/Dashboard.js          home page: values, low stock, most moving stock, plants, charts
+components/BarChart.js           bar chart by date
+components/Indents.js            create indents, pending / completed / error lists, requirement file
+lib/pdf.js                       Requirement file and Gate pass PDFs
 components/CameraScanner.js      live camera barcode scanning
 components/AdminUsers.js         Manage users screen (admins only)
 lib/supabase.js                  database connection (browser)
@@ -208,5 +219,6 @@ lib/format.js                    number/date formatting, CSV download
 supabase/schema.sql              run once in Supabase SQL Editor (new setups)
 supabase/update-2-rack-number.sql  run once if you set up before rack numbers were added
 supabase/update-3-designation-plant.sql  run once if you set up before Designation / Plant name were added
+supabase/update-4-indent-gatepass.sql    run once if you set up before Indents / Gate pass / Dashboard were added
 .env.example                     list of the 3 keys
 ```
