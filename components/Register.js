@@ -157,6 +157,7 @@ export default function Register({ session }) {
               <div className="scanrow">
                 <div className="scanbox">
                   <svg width="34" height="26" viewBox="0 0 34 26" aria-hidden="true"><g fill="currentColor"><rect x="0" width="3" height="26" /><rect x="5" width="1.5" height="26" /><rect x="9" width="3" height="26" /><rect x="14" width="1.5" height="26" /><rect x="18" width="4" height="26" /><rect x="24" width="1.5" height="26" /><rect x="28" width="2" height="26" /><rect x="32" width="2" height="26" /></g></svg>
+                  <span className="modetag" aria-hidden="true" />
                   <input ref={scanRef} autoComplete="off" inputMode="numeric" placeholder="Scan or type barcode, then Enter" aria-label="Barcode" onKeyDown={onScanKey} />
                 </div>
                 <button type="button" className="cambtn" onClick={() => setCamera((c) => !c)}>📷 {camera ? 'Close camera' : 'Scan with camera'}</button>

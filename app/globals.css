@@ -1,17 +1,17 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#ffffff, #0e1320);
-  --ink: light-dark(#121826, #e9edf5);
-  --mute: light-dark(#5b6476, #9aa4b8);
-  --line: light-dark(#e3e7ee, #252e42);
-  --card: light-dark(#f5f7fa, #151c2c);
+  --bg: light-dark(#ffffff, #17110f);
+  --ink: light-dark(#1f1a17, #f3ece8);
+  --mute: light-dark(#6b625d, #b0a59f);
+  --line: light-dark(#ece4df, #3a2f2b);
+  --card: light-dark(#faf6f3, #221a17);
   /* Teakay brand colours: change these two to re-theme the whole app */
   --brand: #d10a10;       /* Teakay red: top band, buttons */
   --brand-2: #e0b35a;     /* Teakay gold swoosh: accents */
   --brand-dark: #8f0005;
   --hero: var(--brand);
-  --in: #1f5fd6;
-  --out: #d97706;
+  --in: #d10a10;          /* Stock IN = Teakay red */
+  --out: #a8650a;         /* Stock OUT = Teakay gold, deep */
   --bad: light-dark(#c62828, #ff7a70);
 }
 * { box-sizing: border-box; min-width: 0; }
@@ -22,7 +22,7 @@ h1, h2, h3 { font-family: 'Poppins', Inter, sans-serif; margin: 0; line-height: 
 button, input, select { font: inherit; font-size: 16px; }
 button { min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 0 16px; cursor: pointer; font-weight: 600; }
 button:disabled { opacity: .6; cursor: default; }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #7fb0ff; outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #e0b35a; outline-offset: 2px; }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -64,8 +64,13 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 .mode-in .modes .in.on { background: #fff; color: var(--in); }
 .mode-out .modes .out.on { background: #fff; color: var(--out); }
 .scanrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-.scanbox { display: flex; align-items: center; gap: 12px; background: #fff; color: #121826; border-radius: 14px; padding: 0 18px; border: 4px solid var(--in); box-shadow: 0 6px 20px rgba(0,0,0,.18); }
-.mode-out .scanbox { border-color: var(--out); }
+.scanbox { display: flex; align-items: center; gap: 12px; background: #fff; color: #1f1a17; border-radius: 14px; padding: 0 18px; border: 4px solid var(--brand-2); box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.mode-out .scanbox { border-color: #fff; }
+.modetag::after { display: inline-block; font: 700 14px/1 'Poppins', sans-serif; color: #fff; border-radius: 8px; padding: 8px 10px; }
+.mode-in .modetag::after { content: 'IN'; background: var(--in); }
+.mode-out .modetag::after { content: 'OUT'; background: var(--out); }
+.mode-in .scanbox svg { color: var(--in); }
+.mode-out .scanbox svg { color: var(--out); }
 .scanbox input { flex: 1; border: 0; outline: 0; background: transparent; font-size: clamp(20px, 3vw, 28px); padding: 16px 0; color: inherit; font-variant-numeric: tabular-nums; }
 .cambtn { min-height: 52px; border-radius: 14px; background: var(--brand-2); color: #1d1300; border: 0; padding: 0 20px; white-space: nowrap; }
 .camera { margin-top: 16px; background: rgba(0,0,0,.35); border-radius: 14px; padding: 12px; max-width: 520px; }
@@ -78,8 +83,8 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 }
 
 /* Toast */
-.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; background: #1b2232; color: #fff; padding: 12px 18px; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.25); max-width: min(560px, calc(100vw - 32px)); font-weight: 500; cursor: pointer; animation: up .2s ease-out; }
-.toast::before { content: '✓ '; color: #6fe0a5; font-weight: 700; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; background: #2a1f1b; color: #fff; padding: 12px 18px; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.25); max-width: min(560px, calc(100vw - 32px)); font-weight: 500; cursor: pointer; animation: up .2s ease-out; }
+.toast::before { content: '✓ '; color: #e0b35a; font-weight: 700; }
 .toast.bad { background: #8a1c1c; }
 .toast.bad::before { content: '! '; color: #ffd0c8; }
 @keyframes up { from { opacity: 0; transform: translate(-50%, 10px); } }
