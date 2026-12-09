@@ -119,7 +119,7 @@ export default function AdminUsers({ myId }) {
           </div>
         )}
 
-        <h3 style={{ margin: '28px 0 10px', fontSize: 20 }}>All logins</h3>
+        <h3 className="sub">All logins</h3>
         {users === null ? <div className="empty">Loading users…</div> : !users.length ? <div className="empty">No users found.</div> : (
           <div className="scroll">
             <table className="stack">

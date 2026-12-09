@@ -131,17 +131,20 @@ export default function Register({ session }) {
       <header className="appbar">
         <div className="wrap bar">
           <Logo />
-          <nav className="tabs" aria-label="Sections">
-            {tab('scan', 'Stock entry')}
-            {tab('products', 'All products')}
-            {isAdmin && tab('users', 'Manage users')}
-          </nav>
+          <span className="apptitle">Stock Register</span>
           <div className="who">
             <span>{profile?.full_name || session.user.email}{isAdmin ? ' · Admin' : ''}</span>
             <button type="button" className="ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>
           </div>
         </div>
       </header>
+      <nav className="navbar" aria-label="Sections">
+        <div className="wrap tabs">
+          {tab('scan', 'Stock entry')}
+          {tab('products', 'All products')}
+          {isAdmin && tab('users', 'Manage users')}
+        </div>
+      </nav>
 
       {view === 'scan' && (
         <>
