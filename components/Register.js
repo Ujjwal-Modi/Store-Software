@@ -29,7 +29,6 @@ export default function Register({ session }) {
   const [indentTab, setIndentTab] = useState('pending');
   const [prodShow, setProdShow] = useState('all');
   const [gpSel, setGpSel] = useState(() => new Set());
-  const [vehicle, setVehicle] = useState('');
   const [gpNote, setGpNote] = useState('');
   const [gpBusy, setGpBusy] = useState(false);
   const [needsUpdate, setNeedsUpdate] = useState(false);
@@ -182,12 +181,11 @@ export default function Register({ session }) {
   async function createGatePass() {
     if (!gpSel.size) return;
     setGpBusy(true);
-    const { data, error } = await supabase.rpc('create_gate_pass', { p_movements: [...gpSel], p_vehicle: vehicle, p_note: gpNote });
+    const { data, error } = await supabase.rpc('create_gate_pass', { p_movements: [...gpSel], p_vehicle: null, p_note: gpNote });
     setGpBusy(false);
     if (error) return say('Could not create the gate pass: ' + error.message, true);
     const gp = Array.isArray(data) ? data[0] : data;
     setGpSel(new Set());
-    setVehicle('');
     setGpNote('');
     say(`Gate pass ${gp.gp_no} created`);
     load();
@@ -310,7 +308,6 @@ export default function Register({ session }) {
                   {gpSel.size ? (
                     <>
                       <b>{gpSel.size} stock OUT {gpSel.size > 1 ? 'entries' : 'entry'} selected</b>
-                      <input placeholder="Vehicle no. (optional)" aria-label="Vehicle number" value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} />
                       <input placeholder="Note (optional)" aria-label="Gate pass note" value={gpNote} onChange={(e) => setGpNote(e.target.value)} />
                       <button type="button" className="primary sm out-btn" disabled={gpBusy} onClick={createGatePass}>{gpBusy ? 'Creating…' : 'Create gate pass (PDF)'}</button>
                       <button type="button" className="sm" onClick={() => setGpSel(new Set())}>Clear</button>

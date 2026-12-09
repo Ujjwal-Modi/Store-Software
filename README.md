@@ -160,7 +160,7 @@ The item now appears under **All products**.
 | Requirement file later | **Indent** → **Pending** → tick the indents → **Generate requirement file (PDF)** |
 | Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice, **cost per unit**, **indent** → Save. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. |
 | Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |
-| Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → vehicle no. → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
+| Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
 | Wrong indent | Admin clicks **Cancel** on a pending indent. |
 | Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock, category or rack → click a product for its details and history |
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
