@@ -87,7 +87,7 @@ export default function AdminUsers({ myId }) {
       <div className="wrap">
         <div className="head"><h2>Manage users</h2></div>
 
-        <form className="slip" style={{ borderTopColor: 'var(--hero)' }} onSubmit={create} noValidate>
+        <form className="slip" onSubmit={create} noValidate>
           <div className="k">Add a new login</div>
           <div className="grid">
             <div className="f"><label htmlFor="u_name">Full name <i>*</i></label><input id="u_name" value={form.full_name} onChange={set('full_name')} placeholder="e.g. Ramesh Yadav" /></div>
@@ -103,7 +103,7 @@ export default function AdminUsers({ myId }) {
                 <option value="admin">Admin: also delete entries and manage users</option>
               </select></div>
           </div>
-          <div className="acts"><button className="primary" style={{ background: 'var(--hero)' }} disabled={busy}>{busy ? 'Creating…' : 'Create login'}</button></div>
+          <div className="acts"><button className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create login'}</button></div>
         </form>
 
         {msg.text && <p className={msg.bad ? 'err' : 'note'} style={{ fontSize: 15 }}>{msg.text}</p>}
