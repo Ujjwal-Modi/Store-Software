@@ -4,31 +4,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { PLANTS, fmt, rs, ymd, addDays, dayLabel } from '@/lib/format';
 import BarChart from './BarChart';
+import DateRange from './DateRange';
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-const PRESETS = [
-  ['today', 'Today'],
-  ['7', 'Last 7 days'],
-  ['30', 'Last 30 days'],
-  ['month', 'This month'],
-];
-
-function presetRange(p) {
-  const today = ymd(new Date());
-  if (p === 'today') return [today, today];
-  if (p === 'month') return [today.slice(0, 8) + '01', today];
-  return [addDays(today, -(Number(p) - 1)), today];
-}
-
 export default function Dashboard({ stock, indents, version, onLow, onIndents, say }) {
-  const [preset, setPreset] = useState('7');
-  const [[from, to], setRange] = useState(() => presetRange('7'));
+  const [[from, to], setRange] = useState(() => { const t = ymd(new Date()); return [addDays(t, -6), t]; });
+  const [firstDay, setFirstDay] = useState(null); // date of the first stock entry, for "All"
   const [data, setData] = useState(null);
 
-  function choose(p) { setPreset(p); setRange(presetRange(p)); }
-  function setFrom(v) { if (!v) return; setPreset(''); setRange(([, t]) => [v, v > t ? v : t]); }
-  function setTo(v) { if (!v) return; setPreset(''); setRange(([f]) => [v < f ? v : f, v]); }
+  useEffect(() => {
+    supabase.from('movements').select('created_at').order('created_at', { ascending: true }).limit(1)
+      .then(({ data: r }) => setFirstDay(r?.[0] ? ymd(r[0].created_at) : null));
+  }, [version]);
 
   useEffect(() => {
     let live = true;
@@ -91,14 +79,8 @@ export default function Dashboard({ stock, indents, version, onLow, onIndents, s
     <section className="band dash">
       <div className="wrap">
         <div className="head">
-          <h2>Dashboard <span className="count">{rangeText}</span></h2>
-          <div className="tools dates">
-            <div className="presets" role="group" aria-label="Quick date range">
-              {PRESETS.map(([k, l]) => <button key={k} type="button" className={'sm' + (preset === k ? ' on' : '')} aria-pressed={preset === k} onClick={() => choose(k)}>{l}</button>)}
-            </div>
-            <label className="dt">From <input type="date" value={from} max={ymd(new Date())} onChange={(e) => setFrom(e.target.value)} /></label>
-            <label className="dt">To <input type="date" value={to} max={ymd(new Date())} onChange={(e) => setTo(e.target.value)} /></label>
-          </div>
+          <h2>Dashboard</h2>
+          <DateRange from={from} to={to} firstDay={firstDay} onChange={setRange} />
         </div>
 
         <div className="figs six">
@@ -153,12 +135,10 @@ export default function Dashboard({ stock, indents, version, onLow, onIndents, s
             </div>
             <div className="panel">
               <h3>Stock value in store by date</h3>
-              <p className="note">Stock on hand at the end of each day, valued at each product&apos;s latest purchase cost per unit.</p>
               <BarChart data={view.valS} tone="ink" label="Stock value in store by date" showTotal={false} />
             </div>
           </>
         )}
-        <p className="note">Values use the cost per unit entered at Stock IN. Stock OUT is valued at the product&apos;s last purchase cost. Entries made before cost was recorded count as ₹0.</p>
       </div>
     </section>
   );

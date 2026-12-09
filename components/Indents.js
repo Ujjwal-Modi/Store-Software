@@ -22,7 +22,6 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState(() => new Set());
-  const [made, setMade] = useState([]); // indents just created
   const [armed, setArmed] = useState(null);
   const [q, setQ] = useState('');
   const qtyRef = useRef(null);
@@ -82,7 +81,6 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
     if (error) return say('Could not create indents: ' + error.message, true);
     data.sort((a, b) => a.id - b.id);
     setList([]);
-    setMade(data);
     setTab('pending');
     say(`${data.length} indent${data.length > 1 ? 's' : ''} created: ${data.map((d) => d.indent_no).join(', ')}`);
   }
@@ -135,9 +133,7 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
       <section className="band slipband">
         <div className="wrap">
           <form className="slip indentform" onSubmit={add} noValidate>
-            <div className="k">New indent</div>
             <h2>Add products you need to buy</h2>
-            <p className="note">Each product gets its own indent number. Start typing to pick a registered product. Anything not in the list is added as a new product.</p>
             <div className="grid g4">
               <div className="f wide combo">
                 <label htmlFor="n_name">Product <i>*</i></label>
@@ -197,13 +193,6 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
             )}
           </form>
 
-          {made.length > 0 && (
-            <div className="madebar" role="status">
-              <span>Created {made.map((m) => m.indent_no).join(', ')}</span>
-              <button type="button" className="primary sm" onClick={() => makePdf(made)}>Download requirement file (PDF)</button>
-              <button type="button" className="sm ghost" onClick={() => setMade([])} aria-label="Dismiss">✕</button>
-            </div>
-          )}
         </div>
       </section>
 
@@ -226,7 +215,7 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
 
           {tab === 'pending' && (
             <div className="selbar">
-              <span>{selRows.length ? `${selRows.length} selected` : 'Tick pending indents to put them in one requirement file.'}</span>
+              {selRows.length > 0 && <span>{selRows.length} selected</span>}
               <button type="button" className="primary sm" disabled={!selRows.length} onClick={() => makePdf(selRows)}>Generate requirement file (PDF)</button>
               {selRows.length > 0 && <button type="button" className="sm" onClick={() => setSel(new Set())}>Clear</button>}
             </div>

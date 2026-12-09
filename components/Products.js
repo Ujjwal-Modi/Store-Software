@@ -87,7 +87,6 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
               </tbody>
             </table>
           )}
-        <p className="note">Click a product to see its details and history.</p>
       </div>
     </section>
   );

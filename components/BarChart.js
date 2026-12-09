@@ -40,7 +40,7 @@ export default function BarChart({ data, tone = 'in', label, showTotal = true })
           {data.map((d, k) => <span key={d.day}>{k % every === 0 ? dayLabel(d.day) : ''}</span>)}
         </div>
       </div>
-      <figcaption className="note">{showTotal ? `Total ${rs(total)} · ` : ''}Hover a bar for the day&apos;s value</figcaption>
+      {showTotal && <figcaption className="note">Total {rs(total)}</figcaption>}
     </figure>
   );
 }

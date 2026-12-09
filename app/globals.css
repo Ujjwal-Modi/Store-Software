@@ -292,3 +292,30 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--red); cu
 .linkbtn { all: unset; cursor: pointer; display: block; color: var(--out-dark); font-weight: 700; font-size: 13px; margin-top: 2px; }
 .linkbtn:hover { text-decoration: underline; }
 .linkbtn:focus-visible { outline: 2px solid var(--red-dark); }
+
+/* Manage users: password box + Generate button side by side */
+.pwrow { display: flex; gap: 8px; align-items: stretch; }
+.pwrow input { flex: 1 1 auto; min-width: 0; }
+.pwrow button, td button { flex: none; white-space: nowrap; }
+
+/* Dashboard calendar: pick a start day and an end day */
+.dr { position: relative; }
+.drbtn { display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; color: var(--ink); }
+.drbtn svg { color: var(--red); }
+.drpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 300px; background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--red); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px; }
+.drhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.drhead button { min-width: 36px; padding: 0; font-size: 18px; }
+.drgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 0; }
+.drgrid .dw { text-align: center; font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px 0; }
+.drgrid .dd { min-height: 36px; padding: 0; border: 0; border-radius: 0; background: transparent; font-weight: 500; font-variant-numeric: tabular-nums; }
+.drgrid .dd:not(.in):hover:not(:disabled) { background: var(--rose); }
+.drgrid .dd.in { background: var(--rose); color: var(--red-dark); }
+.drgrid .dd.s, .drgrid .dd.e { background: var(--red); color: #fff; }
+.drgrid .dd.s { border-radius: 8px 0 0 8px; }
+.drgrid .dd.e { border-radius: 0 8px 8px 0; }
+.drgrid .dd.s.e { border-radius: 8px; }
+.drgrid .dd.t:not(.in) { box-shadow: inset 0 0 0 1px var(--red); border-radius: 8px; }
+.drgrid .dd:disabled { color: var(--axis); }
+.drfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.drfoot .primary { min-width: 72px; }
+@media (max-width: 600px) { .drpop { left: 0; right: auto; width: min(300px, calc(100vw - 32px)); } }

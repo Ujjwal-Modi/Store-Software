@@ -155,8 +155,8 @@ The item now appears under **All products**.
 
 | Task | How |
 |---|---|
-| See today's position | **Dashboard** (home page) → pick a date range (Today, 7 days, 30 days, this month, or From / To dates). Click **Low-stock products** or **Error indents** to open those lists. |
-| Need to buy something | **Indent** → type the product name and pick it from the list (its last cost fills in; anything not in the list becomes a new product) → quantity → **Add to list** → repeat → **Create indents**. Each product gets its own indent number (IND-00001…). Click **Download requirement file (PDF)**. |
+| See today's position | **Dashboard** (home page) → click the date button and pick a start day and an end day on the calendar (click one day twice for just that day, or **All** for everything since the first stock entry). Click **Low-stock products** or **Error indents** to open those lists. |
+| Need to buy something | **Indent** → type the product name and pick it from the list (its last cost fills in; anything not in the list becomes a new product) → quantity → **Add to list** → repeat → **Create indents**. Each product gets its own indent number (IND-00001…). |
 | Requirement file later | **Indent** → **Pending** → tick the indents → **Generate requirement file (PDF)** |
 | Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice, **cost per unit**, **indent** → Save. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. |
 | Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |

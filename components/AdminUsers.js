@@ -93,7 +93,7 @@ export default function AdminUsers({ myId }) {
             <div className="f"><label htmlFor="u_name">Full name <i>*</i></label><input id="u_name" value={form.full_name} onChange={set('full_name')} placeholder="e.g. Ramesh Yadav" /></div>
             <div className="f"><label htmlFor="u_email">Email <i>*</i></label><input id="u_email" type="email" value={form.email} onChange={set('email')} placeholder="name@teakay.biz" /></div>
             <div className="f"><label htmlFor="u_pw">Password <i>*</i></label>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="pwrow">
                 <input id="u_pw" value={form.password} onChange={set('password')} placeholder="At least 8 characters" />
                 <button type="button" onClick={() => setForm((p) => ({ ...p, password: makePassword() }))}>Generate</button>
               </div></div>
@@ -172,7 +172,6 @@ export default function AdminUsers({ myId }) {
             </table>
           </div>
         )}
-        <p className="note">Turning a login off blocks sign-in but keeps all their past entries in the log. Someone already signed in is blocked when their session refreshes (within about an hour).</p>
       </div>
     </section>
   );
