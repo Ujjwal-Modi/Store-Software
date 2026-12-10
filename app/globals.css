@@ -363,3 +363,6 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--red); cu
 @media (max-width: 1250px) { .figs.six.seven { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .figs.six.seven { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .note .crittag:first-child { margin-left: 0; }
+/* Enter button keeps its colour on hover (the general button hover made it blush with white text) */
+.scanbox .enterbtn:hover:not(:disabled) { background: var(--red-dark); color: #fff; border-color: transparent; }
+.mode-out .scanbox .enterbtn:hover:not(:disabled) { background: #8f5500; color: #fff; }
