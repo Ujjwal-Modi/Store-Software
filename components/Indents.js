@@ -33,6 +33,11 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
     return m;
   }, [indents]);
 
+  // Critical mark comes from the product (set on Stock entry)
+  const critByCode = useMemo(() => Object.fromEntries(stock.filter((i) => i.critical).map((i) => [i.code, true])), [stock]);
+  const crit = (code) => !!(code && critByCode[code]);
+  const CritTag = ({ code }) => (crit(code) ? <span className="crittag">Critical</span> : null);
+
   // Registered products matching what is typed
   const t = f.text.trim().toLowerCase();
   const matches = t && !f.item
@@ -82,12 +87,13 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
     data.sort((a, b) => a.id - b.id);
     setList([]);
     setTab('pending');
-    say(`${data.length} indent${data.length > 1 ? 's' : ''} created: ${data.map((d) => d.indent_no).join(', ')}`);
+    const nCrit = data.filter((d) => crit(d.code)).length;
+    say(`${data.length} indent${data.length > 1 ? 's' : ''} created: ${data.map((d) => d.indent_no).join(', ')}${nCrit ? ` (${nCrit} critical)` : ''}`);
   }
 
   async function makePdf(rows) {
     if (!rows.length) return;
-    try { await requirementPdf(rows.slice().sort((a, b) => a.id - b.id), myName); }
+    try { await requirementPdf(rows.slice().sort((a, b) => a.id - b.id).map((r) => ({ ...r, critical: crit(r.code) })), myName); }
     catch (e) { say('Could not make the PDF: ' + e.message, true); }
   }
 
@@ -123,8 +129,8 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
 
   function exportCsv() {
     downloadCsv(`indents-${tab}-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Indent no.', 'Date', 'Product', 'Barcode', 'Asked', 'Received', 'Pending', 'Unit', 'Last rate / unit', 'Status', 'Remarks', 'Created by'],
-      ...shown.map((i) => [i.indent_no, longDate(i.created_at), i.product_name, i.code, i.qty, i.received_qty, i.pending_qty, i.unit, i.last_cost, i.status, i.note, i.profiles?.full_name]),
+      ['Indent no.', 'Date', 'Product', 'Critical', 'Barcode', 'Asked', 'Received', 'Pending', 'Unit', 'Last rate / unit', 'Status', 'Remarks', 'Created by'],
+      ...shown.map((i) => [i.indent_no, longDate(i.created_at), i.product_name, crit(i.code) ? 'Yes' : '', i.code, i.qty, i.received_qty, i.pending_qty, i.unit, i.last_cost, i.status, i.note, i.profiles?.full_name]),
     ]);
   }
 
@@ -145,14 +151,14 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
                   <ul id="n_list" className="drop" role="listbox">
                     {matches.map((m, k) => (
                       <li key={m.code} role="option" aria-selected={k === hi} className={k === hi ? 'hi' : ''} onMouseDown={(e) => { e.preventDefault(); pick(m); }} onMouseEnter={() => setHi(k)}>
-                        <b>{m.name}</b>
+                        <b>{m.name}{m.critical && <span className="crittag">Critical</span>}</b>
                         <span>{m.code} · {fmt(m.balance)} {m.unit} in stock · {m.last_cost != null ? 'last ' + rs(m.last_cost) : 'no rate yet'}</span>
                       </li>
                     ))}
                   </ul>
                 )}
                 {f.item ? (
-                  <div className="note">Registered · {f.item.code} · in stock {fmt(f.item.balance)} {f.item.unit} · last cost {f.item.last_cost != null ? rs(f.item.last_cost) + ' / ' + f.item.unit : 'not recorded'}
+                  <div className="note"><CritTag code={f.item.code} />{crit(f.item.code) ? ' ' : ''}Registered · {f.item.code} · in stock {fmt(f.item.balance)} {f.item.unit} · last cost {f.item.last_cost != null ? rs(f.item.last_cost) + ' / ' + f.item.unit : 'not recorded'}
                     {pendingByCode[f.item.code] && <span className="warn"> · already pending: {pendingByCode[f.item.code].join(', ')}</span>}</div>
                 ) : f.text.trim() ? <div className="note"><span className="newtag">New product</span></div> : null}
               </div>
@@ -174,7 +180,7 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
                     <tbody>
                       {list.map((r) => (
                         <tr key={r.key}>
-                          <td data-l="Product"><b>{r.name}</b> {r.code ? <span className="note">{r.code}</span> : <span className="newtag">New</span>}</td>
+                          <td data-l="Product"><b>{r.name}</b><CritTag code={r.code} /> {r.code ? <span className="note">{r.code}</span> : <span className="newtag">New</span>}</td>
                           <td data-l="Qty" className="num">{fmt(r.qty)} {r.unit}</td>
                           <td data-l="Last rate" className="num">{r.last_cost != null ? rs(r.last_cost) : '—'}</td>
                           <td data-l="Est. amount" className="num">{r.last_cost != null ? rs(r.qty * r.last_cost) : '—'}</td>
@@ -241,7 +247,7 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
                         {tab === 'pending' && <td><input type="checkbox" aria-label={'Select ' + i.indent_no} checked={sel.has(i.id)} onChange={() => toggle(i.id)} /></td>}
                         <td data-l="Indent no."><b>{i.indent_no}</b></td>
                         <td data-l="Date" style={{ whiteSpace: 'nowrap' }}>{longDate(i.created_at)}</td>
-                        <td data-l="Product">{i.product_name} {i.code ? <span className="note">{i.code}</span> : <span className="newtag">New</span>}{i.note && <div className="note">{i.note}</div>}</td>
+                        <td data-l="Product">{i.product_name}<CritTag code={i.code} /> {i.code ? <span className="note">{i.code}</span> : <span className="newtag">New</span>}{i.note && <div className="note">{i.note}</div>}</td>
                         <td data-l="Asked" className="num">{fmt(i.qty)} {i.unit}</td>
                         <td data-l="Received" className="num">{fmt(i.received_qty)}</td>
                         <td data-l={tab === 'error' ? 'Extra' : 'Pending'} className={'num' + (tab === 'error' ? ' low' : '')}>

@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [] }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false }) {
   const isIn = mode === 'in';
   // A registered product must come in against an indent or a gate pass (new products: indent optional)
   const mustLink = isIn && !!item && gpReady;
@@ -14,6 +14,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     qty: '', party: '', designation: '', plant: '', place: '', doc_no: '', rack_no: item?.rack_no || '', note: '',
     cost: item?.last_cost != null ? String(item.last_cost) : '', indent: '',
     against: preset?.gp ? 'gp' : '', gp: preset?.gp ? String(preset.gp) : '',
+    critical: !!item?.critical,
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -149,6 +150,12 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       note: f.note.trim() || null,
       created_by: userId,
     });
+    // Critical flag: save it only when it changed (stock entry is already saved, so a failure here is just a warning)
+    let critMsg = '';
+    if (!error && critReady && f.critical !== !!item?.critical) {
+      const { error: ce } = await supabase.rpc('set_item_critical', { p_code: code, p_critical: f.critical });
+      critMsg = ce ? ' · Could not update the critical mark: ' + ce.message : f.critical ? ' · Marked as critical' : ' · Critical mark removed';
+    }
     setBusy(false);
     if (error) {
       if (/Not enough stock/.test(error.message)) return setErr(error.message + '. Someone may have just issued this item.');
@@ -164,7 +171,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       const left = Number(ind.pending_qty) - qty;
       tail = left === 0 ? ` · Indent ${ind.indent_no} completed` : left > 0 ? ` · Indent ${ind.indent_no}: ${fmt(left)} still pending` : ` · Indent ${ind.indent_no} moved to Error (${fmt(-left)} extra)`;
     }
-    onSaved(`Saved: ${isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}${tail}`);
+    onSaved(`Saved: ${isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}${tail}${critMsg}`);
   }
 
   const low = item && item.min_stock > 0 && Number(item.balance) <= Number(item.min_stock);
@@ -174,7 +181,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       <div className="k">{isIn ? 'Stock IN entry' : 'Stock OUT entry'}</div>
       {item ? (
         <>
-          <h2>{item.name}</h2>
+          <h2>{item.name}{item.critical && <span className="crittag">Critical</span>}</h2>
           <div className="code">Barcode {code}{item.category ? ' · ' + item.category : ''}{item.rack_no ? ' · Rack ' + item.rack_no : ''}</div>
           <div className="bal">
             <div><span className="k">In stock now</span><b className={low ? 'low' : ''}>{fmt(item.balance)} {item.unit}</b></div>
@@ -281,6 +288,15 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           </>
         )}
         <div className="f full"><label htmlFor="e_note">Remarks</label><input id="e_note" value={f.note} onChange={set('note')} /></div>
+        {critReady && (
+          <div className="f full">
+            <label className="chk" htmlFor="e_crit">
+              <input id="e_crit" type="checkbox" checked={f.critical} onChange={(e) => setF((p) => ({ ...p, critical: e.target.checked }))} />
+              <span>Critical product</span>
+              <small>Shown on the Dashboard under Critical products</small>
+            </label>
+          </div>
+        )}
       </div>
       {err && <p className="err">{err}</p>}
       <div className="acts">

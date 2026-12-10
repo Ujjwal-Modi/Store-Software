@@ -344,3 +344,22 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--red); cu
 .vfilters { grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr); }
 @media (max-width: 800px) { .vfilters { grid-template-columns: 1fr; } }
 .facts dd.txt { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+
+/* Scan box: Enter button (works with phone keypads that don't send Enter) */
+.scanbox .enterbtn { flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: calc(var(--radius) - 2px); font-weight: 700; color: #fff; background: var(--in); cursor: pointer; white-space: nowrap; }
+.mode-out .scanbox .enterbtn { background: var(--out); }
+.scanbox .enterbtn:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+@media (max-width: 600px) { .scanbox { gap: 8px; padding: 0 8px 0 12px; } .scanbox svg { display: none; } .scanbox .enterbtn { padding: 0 12px; } }
+
+/* Critical products */
+.crittag { display: inline-block; margin-left: 8px; vertical-align: middle; background: var(--red); color: #fff; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; line-height: 1.6; letter-spacing: .04em; text-transform: uppercase; }
+.chk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; font-weight: 600; }
+.chk small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.figs .fig small { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+.figs .fig small.crit { color: var(--red); font-weight: 700; }
+.figs .fig b small { display: inline; font-size: .5em; color: var(--muted); margin: 0; }
+.figs .critfig { border-top-color: var(--warn, #b26a00); }
+.figs.six.seven { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+@media (max-width: 1250px) { .figs.six.seven { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .figs.six.seven { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.note .crittag:first-child { margin-left: 0; }

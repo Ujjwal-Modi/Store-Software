@@ -8,7 +8,7 @@ import DateRange from './DateRange';
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-export default function Dashboard({ stock, indents, version, onLow, onIndents, say }) {
+export default function Dashboard({ stock, indents, version, onLow, onCritical, onIndents, say }) {
   const [[from, to], setRange] = useState(() => { const t = ymd(new Date()); return [addDays(t, -6), t]; });
   const [firstDay, setFirstDay] = useState(null); // date of the first stock entry, for "All"
   const [data, setData] = useState(null);
@@ -68,6 +68,10 @@ export default function Dashboard({ stock, indents, version, onLow, onIndents, s
   }, [data, from, to]);
 
   const low = stock.filter(isLow).length;
+  const critReady = !stock.length || 'critical' in stock[0];
+  const critical = stock.filter((i) => i.critical);
+  const critLow = critical.filter(isLow).length;
+  const critIn = critical.filter((i) => Number(i.balance) > 0).length;
   const errors = indents.filter((i) => i.status === 'error').length;
   const pending = indents.filter((i) => i.status === 'pending').length;
   const rangeText = from === to ? dayLabel(from) : `${dayLabel(from)} – ${dayLabel(to)}`;
@@ -83,11 +87,12 @@ export default function Dashboard({ stock, indents, version, onLow, onIndents, s
           <DateRange from={from} to={to} firstDay={firstDay} onChange={setRange} />
         </div>
 
-        <div className="figs six">
+        <div className={'figs six' + (critReady ? ' seven' : '')}>
           <div><span>Stock IN value</span><b className="fin">{view ? rs(view.inTotal) : '…'}</b></div>
           <div><span>Stock OUT value</span><b className="fout">{view ? rs(view.outTotal) : '…'}</b></div>
           <div><span>Stock value in store{to !== ymd(new Date()) ? ` (${dayLabel(to)})` : ''}</span><b>{view ? rs(view.valueEnd) : '…'}</b></div>
-          <button type="button" className="fig" onClick={onLow}><span>Low-stock products</span><b className={low ? 'low' : ''}>{fmt(low)}</b><em>View list →</em></button>
+          <button type="button" className="fig" onClick={onLow}><span>Low-stock products</span><b className={low ? 'low' : ''}>{fmt(low)}</b>{critReady && <small className={critLow ? 'crit' : ''}>{fmt(critLow)} critical item{critLow === 1 ? '' : 's'} low</small>}<em>View list →</em></button>
+          {critReady && <button type="button" className="fig critfig" onClick={onCritical}><span>Critical products in store</span><b>{fmt(critIn)}<small> / {fmt(critical.length)}</small></b><small className={critLow ? 'crit' : ''}>{critical.length ? `${fmt(critLow)} low stock · ${fmt(critical.length - critIn)} out of stock` : 'None marked yet'}</small><em>View list →</em></button>}
           <button type="button" className="fig" onClick={() => onIndents('error')}><span>Error indents</span><b className={errors ? 'low' : ''}>{fmt(errors)}</b><em>View →</em></button>
           <button type="button" className="fig" onClick={() => onIndents('pending')}><span>Pending indents</span><b>{fmt(pending)}</b><em>View →</em></button>
         </div>

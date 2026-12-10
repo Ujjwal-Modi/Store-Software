@@ -22,6 +22,8 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
     if (show === 'in') return Number(i.balance) > 0;
     if (show === 'out') return Number(i.balance) <= 0;
     if (show === 'low') return isLow(i);
+    if (show === 'critical') return !!i.critical;
+    if (show === 'critlow') return !!i.critical && isLow(i);
     return true;
   });
 
@@ -48,6 +50,8 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
             <option value="in">In stock</option>
             <option value="out">Out of stock</option>
             <option value="low">Low stock</option>
+            <option value="critical">Critical products</option>
+            <option value="critlow">Critical and low stock</option>
           </select>
           <select aria-label="Category filter" value={cat} onChange={(e) => setCat(e.target.value)}>
             <option value="">All categories</option>
@@ -66,20 +70,20 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
           : !list.length ? <div className="empty">No products match these filters.</div>
           : (
             <table className="stack">
-              <thead><tr><th>Item</th><th>Barcode</th><th>Category</th><th>Rack no.</th><th className="num">In stock</th>{show === 'low' && <><th className="num">Required (alert level)</th><th className="num">Short by</th></>}</tr></thead>
+              <thead><tr><th>Item</th><th>Barcode</th><th>Category</th><th>Rack no.</th><th className="num">In stock</th>{(show === 'low' || show === 'critlow') && <><th className="num">Required (alert level)</th><th className="num">Short by</th></>}</tr></thead>
               <tbody>
                 {list.map((i) => (
                   <tr key={i.code} className={'click' + (open === i.code ? ' sel' : '')} tabIndex={0}
                     onClick={() => { setOpen(i.code); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                     onKeyDown={(e) => e.key === 'Enter' && setOpen(i.code)}>
-                    <td data-l="Item"><b>{i.name}</b></td>
+                    <td data-l="Item"><b>{i.name}</b>{i.critical && <span className="crittag">Critical</span>}</td>
                     <td data-l="Barcode">{i.code}</td>
                     <td data-l="Category">{i.category}</td>
                     <td data-l="Rack no.">{i.rack_no}</td>
                     <td data-l="In stock" className={'num' + (isLow(i) ? ' low' : Number(i.balance) <= 0 ? ' zero' : '')}>
                       {fmt(i.balance)} {i.unit}{isLow(i) ? ' ⚠' : ''}
                     </td>
-                    {show === 'low' && <>
+                    {(show === 'low' || show === 'critlow') && <>
                       <td data-l="Required" className="num">{fmt(i.min_stock)} {i.unit}</td>
                       <td data-l="Short by" className="num low">{fmt(Math.max(Number(i.min_stock) - Number(i.balance), 0))}</td>
                     </>}
@@ -175,6 +179,7 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
             <div><dt>Category</dt><dd>{item.category || '—'}</dd></div>
             <div><dt>Rack no.</dt><dd>{item.rack_no || '—'}</dd></div>
             <div><dt>Last cost / unit</dt><dd>{item.last_cost != null ? rs(item.last_cost) : '—'}</dd></div>
+            {'critical' in item && <div><dt>Critical product</dt><dd className={item.critical ? 'low' : ''}>{item.critical ? 'Yes' : 'No'}</dd></div>}
             <div><dt>Low-stock alert</dt><dd>{Number(item.min_stock) > 0 ? fmt(item.min_stock) : 'Off'}</dd></div>
             <div><dt>Registered on</dt><dd>{new Date(item.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</dd></div>
           </dl>

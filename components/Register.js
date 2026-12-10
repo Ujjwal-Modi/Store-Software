@@ -204,12 +204,17 @@ export default function Register({ session }) {
     setTimeout(() => scanRef.current?.focus(), 300);
   }
 
-  function onScanKey(e) {
-    if (e.key !== 'Enter') return;
+  // Scan box is a form, so the Enter button, a scanner's Enter and the phone keypad's Go / Enter all open the entry
+  function onScanSubmit(e) {
     e.preventDefault();
-    const c = e.currentTarget.value.trim();
-    e.currentTarget.value = '';
-    if (c) { setPreset(null); openEntry(c); }
+    const box = scanRef.current;
+    const c = (box?.value || '').trim();
+    if (!c) { box?.focus(); return; }
+    box.value = '';
+    // On phones, close the keypad so the entry slip is visible
+    if (window.matchMedia?.('(pointer: coarse)').matches) box.blur();
+    setPreset(null);
+    openEntry(c);
   }
 
   async function removeMove(id) {
@@ -271,6 +276,8 @@ export default function Register({ session }) {
   }
 
   const lowCount = stock.filter((i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock)).length;
+  // Update 8 adds the critical flag to products
+  const critReady = loaded && (!stock.length || 'critical' in stock[0]);
   const t0 = startOfToday();
   const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0 : m.type === lf)));
   const tab = (v, label) => (
@@ -313,6 +320,12 @@ export default function Register({ session }) {
         </div>
       )}
 
+      {loaded && vendorReady && !critReady && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for critical products: run <code>supabase/update-8-critical.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
       {loaded && !needsUpdate && !gpReady && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for stock IN against a gate pass: run <code>supabase/update-6-gatepass-stock-in.sql</code> in Supabase → SQL Editor, then reload this page.</div>
@@ -322,6 +335,7 @@ export default function Register({ session }) {
       {view === 'dash' && (
         <Dashboard stock={stock} indents={indents} version={version} say={say}
           onLow={() => go({ view: 'products', prodShow: 'low', prod: null })}
+          onCritical={() => go({ view: 'products', prodShow: 'critical', prod: null })}
           onIndents={(t) => { setIndentTab(t); go({ view: 'indent' }); }} />
       )}
 
@@ -341,11 +355,12 @@ export default function Register({ session }) {
                 </div>
               </div>
               <div className="scanrow">
-                <div className="scanbox">
+                <form className="scanbox" onSubmit={onScanSubmit} action="#" role="search" aria-label="Find product by barcode">
                   <svg width="34" height="26" viewBox="0 0 34 26" aria-hidden="true"><g fill="currentColor"><rect x="0" width="3" height="26" /><rect x="5" width="1.5" height="26" /><rect x="9" width="3" height="26" /><rect x="14" width="1.5" height="26" /><rect x="18" width="4" height="26" /><rect x="24" width="1.5" height="26" /><rect x="28" width="2" height="26" /><rect x="32" width="2" height="26" /></g></svg>
                   <span className="modetag" aria-hidden="true" />
-                  <input ref={scanRef} autoComplete="off" inputMode="numeric" placeholder="Scan or type barcode, then Enter" aria-label="Barcode" onKeyDown={onScanKey} />
-                </div>
+                  <input ref={scanRef} type="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="go" placeholder="Scan or type barcode, then Enter" aria-label="Barcode" />
+                  <button type="submit" className="enterbtn">Enter ↵</button>
+                </form>
                 <button type="button" className="cambtn" onClick={() => setCamera((c) => !c)}>📷 {camera ? 'Close camera' : 'Scan with camera'}</button>
               </div>
               {camera && <CameraScanner onResult={onCamResult} onClose={closeCam} />}
@@ -372,6 +387,7 @@ export default function Register({ session }) {
                   preset={mode === 'in' ? preset : null}
                   vendors={vendors}
                   vendorProducts={vendorProducts}
+                  critReady={critReady}
                 />
               </div>
             </section>
