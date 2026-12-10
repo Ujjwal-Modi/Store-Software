@@ -33,6 +33,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before Indents, Gate pass and the Dashboard were added?** Also run `supabase/update-4-indent-gatepass.sql` once in the SQL Editor. It adds cost per unit, place, indents and gate passes without touching existing data. Until you run it, the app shows a yellow "Database update needed" note.
 
+> **Set up before Stock IN against a gate pass was added?** Also run `supabase/update-6-gatepass-stock-in.sql` once in the SQL Editor. It adds the gate pass link on Stock IN and the **Gate passes** screen without touching existing data.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -158,7 +160,9 @@ The item now appears under **All products**.
 | See today's position | **Dashboard** (home page) → click the date button and pick a start day and an end day on the calendar (click one day twice for just that day, or **All** for everything since the first stock entry). Click **Low-stock products** or **Error indents** to open those lists. |
 | Need to buy something | **Indent** → type the product name and pick it from the list (its last cost fills in; anything not in the list becomes a new product) → quantity → **Add to list** → repeat → **Create indents**. Each product gets its own indent number (IND-00001…). |
 | Requirement file later | **Indent** → **Pending** → tick the indents → **Generate requirement file (PDF)** |
-| Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice, **cost per unit**, **indent** → Save. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. |
+| Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice, **cost per unit**, **indent** → Save. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. A product that is **already registered** must come in against an **Indent** or a **Gate pass**; for a new product the indent is optional. |
+| Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → search and pick the gate pass → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
+| See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
 | Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |
 | Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
 | Wrong indent | Admin clicks **Cancel** on a pending indent. |
@@ -209,6 +213,7 @@ components/Logo.js               Teakay logo (public/teakay-logo.png)
 components/EntryForm.js          IN / OUT entry slip (cost, indent, plant, place)
 components/Dashboard.js          home page: values, low stock, most moving stock, plants, charts
 components/BarChart.js           bar chart by date
+components/GatePasses.js         Gate passes list and details (items out, stock IN against each gate pass)
 components/Indents.js            create indents, pending / completed / error lists, requirement file
 lib/pdf.js                       Requirement file and Gate pass PDFs
 components/CameraScanner.js      live camera barcode scanning
@@ -220,5 +225,7 @@ supabase/schema.sql              run once in Supabase SQL Editor (new setups)
 supabase/update-2-rack-number.sql  run once if you set up before rack numbers were added
 supabase/update-3-designation-plant.sql  run once if you set up before Designation / Plant name were added
 supabase/update-4-indent-gatepass.sql    run once if you set up before Indents / Gate pass / Dashboard were added
+supabase/update-5-server-access.sql      run once if Manage users says "Only admins" while you are admin
+supabase/update-6-gatepass-stock-in.sql  run once to add Stock IN against a gate pass and the Gate passes screen
 .env.example                     list of the 3 keys
 ```

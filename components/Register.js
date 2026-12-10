@@ -11,8 +11,10 @@ import Products from './Products';
 import Logo from './Logo';
 import Dashboard from './Dashboard';
 import Indents from './Indents';
+import GatePasses from './GatePasses';
 
 const MOVE_FIELDS = 'id, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
+const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
 const OLD_FIELDS = 'id, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
 
 // Gate pass a movement is on (the link comes back as an object or a one-item list)
@@ -23,7 +25,12 @@ const gpOf = (m) => {
 
 export default function Register({ session }) {
   const userId = session.user.id;
-  const [view, setView] = useState('dash'); // dash | scan | indent | products | users
+  const [view, setView] = useState('dash'); // dash | scan | indent | products | gatepass | users
+  const [gatePasses, setGatePasses] = useState([]);
+  const [gpLines, setGpLines] = useState([]);
+  const [gpReady, setGpReady] = useState(false);
+  const [gpOpen, setGpOpen] = useState(null); // gate pass whose details are open
+  const [preset, setPreset] = useState(null); // { gp } when receiving back from a gate pass
   const [indents, setIndents] = useState([]);
   const [version, setVersion] = useState(0);
   const [indentTab, setIndentTab] = useState('pending');
@@ -56,12 +63,16 @@ export default function Register({ session }) {
   }, []);
 
   const load = useCallback(async () => {
-    let [s, m, t, ix] = await Promise.all([
+    let [s, m, t, ix, gs, gl] = await Promise.all([
       supabase.from('stock_balance').select('*').order('name'),
-      supabase.from('movements').select(MOVE_FIELDS).order('created_at', { ascending: false }).limit(300),
+      supabase.from('movements').select(MOVE_FIELDS6).order('created_at', { ascending: false }).limit(300),
       supabase.from('movements').select('type, qty').gte('created_at', startOfToday().toISOString()),
       supabase.from('indents').select('*, profiles(full_name)').order('id', { ascending: false }).limit(3000),
+      supabase.from('gate_pass_summary').select('*').order('id', { ascending: false }).limit(5000),
+      supabase.from('gate_pass_lines').select('*').limit(50000),
     ]);
+    // Update 6 not run yet: load the log without the gate pass link on stock IN
+    if (m.error) m = await supabase.from('movements').select(MOVE_FIELDS).order('created_at', { ascending: false }).limit(300);
     // Database not updated yet: keep the old screens working and say what to run
     const missing = ix.error || m.error;
     if (missing) {
@@ -74,6 +85,10 @@ export default function Register({ session }) {
     setStock(s.data);
     setMoves(m.data);
     setIndents(ix.data);
+    const gpOk = !missing && !gs.error && !gl.error;
+    setGpReady(gpOk);
+    setGatePasses(gpOk ? gs.data : []);
+    setGpLines(gpOk ? gl.data : []);
     setVersion((v) => v + 1);
     const tt = { in: 0, out: 0 };
     for (const r of t.data) tt[r.type] += Number(r.qty);
@@ -91,6 +106,7 @@ export default function Register({ session }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'indents' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_pass_items' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_passes' }, reload)
       .subscribe();
     return () => { clearTimeout(timer.current); clearTimeout(toastTimer.current); supabase.removeChannel(ch); };
   }, [load, userId]);
@@ -104,6 +120,13 @@ export default function Register({ session }) {
   const pendingIndents = useMemo(() => indents.filter((i) => i.status === 'pending').sort((a, b) => a.id - b.id), [indents]);
   const myName = profile?.full_name || session.user.email;
   const designations = useMemo(() => uniq(moves.map((m) => m.designation)), [moves]);
+  const gpNo = useMemo(() => Object.fromEntries(gatePasses.map((g) => [g.id, g.gp_no])), [gatePasses]);
+
+  function openGatePass(id) {
+    setGpOpen(id);
+    setView('gatepass');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   const openEntry = useCallback((code) => {
     setCurrent(code);
@@ -114,7 +137,8 @@ export default function Register({ session }) {
   const onCamResult = useCallback((code) => openEntry(code), [openEntry]);
   const closeCam = useCallback(() => setCamera(false), []);
 
-  function entryFromProducts(code, m) {
+  function entryFromProducts(code, m, pre = null) {
+    setPreset(pre);
     setMode(m);
     setView('scan');
     openEntry(code);
@@ -122,6 +146,7 @@ export default function Register({ session }) {
 
   function closeEntry() {
     setCurrent(null);
+    setPreset(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(() => scanRef.current?.focus(), 300);
   }
@@ -131,7 +156,7 @@ export default function Register({ session }) {
     e.preventDefault();
     const c = e.currentTarget.value.trim();
     e.currentTarget.value = '';
-    if (c) openEntry(c);
+    if (c) { setPreset(null); openEntry(c); }
   }
 
   async function removeMove(id) {
@@ -153,11 +178,11 @@ export default function Register({ session }) {
   }
 
   async function exportLog() {
-    const { data, error } = await supabase.from('movements').select(MOVE_FIELDS).order('created_at').range(0, 49999);
+    const { data, error } = await supabase.from('movements').select(gpReady ? MOVE_FIELDS6 : MOVE_FIELDS).order('created_at').range(0, 49999);
     if (error) return say('Export failed: ' + error.message, true);
     downloadCsv(`movement-log${rf ? '-rack-' + rf : ''}-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Supplier / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Rack no.', 'Remarks', 'Entered by'],
-      ...data.filter(rackMatch).map((m) => [when(m.created_at), m.type.toUpperCase(), m.items?.name, m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.rack_no, m.note, m.profiles?.full_name]),
+      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Supplier / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Received back on gate pass', 'Rack no.', 'Remarks', 'Entered by'],
+      ...data.filter(rackMatch).map((m) => [when(m.created_at), m.type.toUpperCase(), m.items?.name, m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.gate_pass_id ? gpNo[m.gate_pass_id] || m.gate_pass_id : '', m.rack_no, m.note, m.profiles?.full_name]),
     ]);
   }
 
@@ -217,6 +242,7 @@ export default function Register({ session }) {
           {tab('scan', 'Stock entry')}
           {tab('indent', 'Indent')}
           {tab('products', 'All products')}
+          {tab('gatepass', 'Gate passes')}
           {isAdmin && tab('users', 'Manage users')}
         </div>
       </nav>
@@ -224,6 +250,12 @@ export default function Register({ session }) {
       {needsUpdate && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for indents, cost and gate passes: run <code>supabase/update-4-indent-gatepass.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
+      {loaded && !needsUpdate && !gpReady && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for stock IN against a gate pass: run <code>supabase/update-6-gatepass-stock-in.sql</code> in Supabase → SQL Editor, then reload this page.</div>
         </div>
       )}
 
@@ -264,7 +296,7 @@ export default function Register({ session }) {
             <section id="slip" className="band slipband">
               <div className="wrap">
                 <EntryForm
-                  key={current + mode}
+                  key={current + mode + (preset?.gp || '')}
                   code={current}
                   mode={mode}
                   item={byCode[current]}
@@ -274,6 +306,10 @@ export default function Register({ session }) {
                   onSwitchIn={() => setMode('in')}
                   designations={designations}
                   pendingIndents={pendingIndents}
+                  gpReady={gpReady}
+                  gatePasses={gatePasses}
+                  gpLines={gpLines}
+                  preset={mode === 'in' ? preset : null}
                 />
               </div>
             </section>
@@ -332,12 +368,12 @@ export default function Register({ session }) {
                             {!needsUpdate && <td data-l="Gate pass">{m.type === 'out' && !gp && <input type="checkbox" aria-label={'Add to gate pass: ' + (m.items?.name || m.code)} checked={gpSel.has(m.id)} onChange={() => toggleGp(m.id)} />}</td>}
                             <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                             <td data-l="Type"><span className={'pill ' + (m.type === 'in' ? 'pin' : 'pout')}>{m.type === 'in' ? 'IN' : 'OUT'}</span></td>
-                            <td data-l="Item">{m.items?.name || m.code}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                            <td data-l="Item">{m.items?.name || m.code}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
                             <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                             <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                             <td data-l="Supplier / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
                             <td data-l="Plant / Place">{m.plant}{m.place && <div className="note">{m.place}</div>}</td>
-                            <td data-l="Invoice / Gate pass">{m.doc_no}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id)} title="Download this gate pass again">{gp.no} ⤓</button>}</td>
+                            <td data-l="Invoice / Gate pass">{m.doc_no}{m.gate_pass_id && <button type="button" className="linkbtn" onClick={() => openGatePass(m.gate_pass_id)} title="Open this gate pass">{gpNo[m.gate_pass_id] || 'Gate pass'} ↗</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id)} title="Download this gate pass again">{gp.no} ⤓</button>}</td>
                             <td data-l="Rack">{m.rack_no}</td>
                             <td data-l="By">{m.profiles?.full_name}</td>
                             {isAdmin && <td><button type="button" className="sm danger" onClick={() => removeMove(m.id)}>{armed === m.id ? 'Confirm remove' : 'Remove'}</button></td>}
@@ -354,6 +390,11 @@ export default function Register({ session }) {
       )}
 
       {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say} />}
+      {view === 'gatepass' && (
+        <GatePasses gatePasses={gatePasses} gpLines={gpLines} loaded={loaded} ready={gpReady || !loaded}
+          openId={gpOpen} setOpenId={setGpOpen} onPdf={printGatePass} say={say}
+          onReceive={(code, id) => entryFromProducts(code, 'in', { gp: id })} />
+      )}
       {view === 'users' && isAdmin && <AdminUsers myId={userId} />}
 
       {toast && <div className={'toast' + (toast.bad ? ' bad' : '')} role="status" onClick={() => setToast(null)}>{toast.text}</div>}

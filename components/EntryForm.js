@@ -2,15 +2,19 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { CATEGORIES, UNITS, PLANTS, fmt, rs } from '@/lib/format';
+import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [] }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null }) {
   const isIn = mode === 'in';
+  // A registered product must come in against an indent or a gate pass (new products: indent optional)
+  const mustLink = isIn && !!item && gpReady;
   const [f, setF] = useState({
     name: '', unit: 'pcs', category: '', min_stock: '',
     qty: '', party: '', designation: '', plant: '', place: '', doc_no: '', rack_no: item?.rack_no || '', note: '',
     cost: item?.last_cost != null ? String(item.last_cost) : '', indent: '',
+    against: preset?.gp ? 'gp' : '', gp: preset?.gp ? String(preset.gp) : '',
   });
+  const [gpQ, setGpQ] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const first = useRef(null);
@@ -24,6 +28,38 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   const others = pendingIndents.filter((i) => i.code && i.code !== code);
   const ind = pendingIndents.find((i) => String(i.id) === f.indent) || null;
   const wrongIndent = ind && ind.code && ind.code !== code;
+  const useIndent = isIn && f.against !== 'gp';
+  const useGp = isIn && gpReady && !!item && f.against === 'gp';
+
+  // Gate passes this product went out on, with some quantity still to come back
+  const gpById = Object.fromEntries(gatePasses.map((g) => [String(g.id), g]));
+  const gpOpen = gpLines
+    .filter((l) => l.code === code && Number(l.out_qty) > Number(l.in_qty) && gpById[String(l.gate_pass_id)])
+    .map((l) => ({ ...gpById[String(l.gate_pass_id)], line: l, left: Number(l.out_qty) - Number(l.in_qty) }))
+    .sort((a, b) => b.id - a.id);
+  const gql = gpQ.trim().toLowerCase();
+  const gpShown = gpOpen.filter((g) => !gql || [g.gp_no, g.issued_to, g.plants, g.places, g.note].some((v) => (v || '').toLowerCase().includes(gql)) || String(g.id) === f.gp);
+  const gpSel = useGp ? gpOpen.find((g) => String(g.id) === f.gp) || null : null;
+
+  function pickAgainst(v) {
+    setF((p) => ({ ...p, against: v, indent: v === 'gp' ? '' : p.indent, gp: v === 'indent' ? '' : p.gp }));
+  }
+
+  function pickGp(e) {
+    const v = e.target.value;
+    const g = gpOpen.find((x) => String(x.id) === v);
+    setF((p) => ({
+      ...p,
+      gp: v,
+      qty: g && !p.qty ? String(g.left) : p.qty,
+      party: g && !p.party.trim() ? (g.issued_to || '') : p.party,
+    }));
+  }
+
+  // Coming from "Receive back" on a gate pass: fill the quantity once
+  useEffect(() => {
+    if (preset?.gp && gpSel && !f.qty) setF((p) => ({ ...p, qty: String(gpSel.left), party: p.party || gpSel.issued_to || '' }));
+  }, [preset?.gp, gpSel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function pickIndent(e) {
     const v = e.target.value;
@@ -64,7 +100,11 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (!isIn && qty > Number(item.balance)) return setErr(`Only ${fmt(item.balance)} ${item.unit} in stock. You can't send out ${fmt(qty)}.`);
     const cost = f.cost.trim() === '' ? null : Number(f.cost);
     if (isIn && cost != null && !(cost >= 0)) return setErr('Cost per unit must be a number (0 or more).');
-    if (isIn && wrongIndent) return setErr(`Indent ${ind.indent_no} is for ${ind.product_name}, not this barcode. Choose another indent or "No indent".`);
+    if (mustLink && !f.against) return setErr('This product is already registered. Choose whether it comes in against an indent or a gate pass.');
+    if (mustLink && f.against === 'indent' && !ind) return setErr('Choose the indent.');
+    if (useGp && !gpSel) return setErr(gpOpen.length ? 'Choose the gate pass.' : 'No open gate pass has this product on it. Choose "Indent" instead.');
+    if (useGp && qty > gpSel.left) return setErr(`Gate pass ${gpSel.gp_no}: only ${fmt(gpSel.left)} ${item.unit} can come back (${fmt(gpSel.line.out_qty)} went out, ${fmt(gpSel.line.in_qty)} already received).`);
+    if (useIndent && wrongIndent) return setErr(`Indent ${ind.indent_no} is for ${ind.product_name}, not this barcode. Choose another indent or "No indent".`);
     if (!isIn && !f.plant) return setErr('Choose the plant name.');
 
     setBusy(true);
@@ -85,8 +125,9 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       designation: isIn ? null : f.designation.trim() || null,
       plant: isIn ? null : f.plant || null,
       place: isIn ? null : f.place.trim() || null,
-      cost: isIn ? cost : null, // OUT is valued at the last purchase cost by the database
-      indent_id: isIn && ind ? ind.id : null,
+      cost: isIn && !useGp ? cost : null, // OUT and gate pass returns are valued at the last cost by the database
+      indent_id: useIndent && ind ? ind.id : null,
+      ...(gpReady ? { gate_pass_id: useGp ? gpSel.id : null } : {}),
       doc_no: isIn ? f.doc_no.trim() || null : null,
       rack_no: isIn ? rack : item?.rack_no || null, // OUT keeps the item's rack quietly, for the rack filter
       note: f.note.trim() || null,
@@ -96,10 +137,14 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (error) {
       if (/Not enough stock/.test(error.message)) return setErr(error.message + '. Someone may have just issued this item.');
       if (/Indent/.test(error.message)) return setErr(error.message + '. Choose another indent.');
+      if (/[Gg]ate pass|already registered/.test(error.message)) return setErr(error.message + '.');
       return setErr('Could not save: ' + error.message);
     }
     let tail = '';
-    if (ind) {
+    if (useGp) {
+      const left = gpSel.left - qty;
+      tail = left === 0 ? ` · Gate pass ${gpSel.gp_no}: all received back` : ` · Gate pass ${gpSel.gp_no}: ${fmt(left)} still to come back`;
+    } else if (useIndent && ind) {
       const left = Number(ind.pending_qty) - qty;
       tail = left === 0 ? ` · Indent ${ind.indent_no} completed` : left > 0 ? ` · Indent ${ind.indent_no}: ${fmt(left)} still pending` : ` · Indent ${ind.indent_no} moved to Error (${fmt(-left)} extra)`;
     }
@@ -147,27 +192,65 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
         {isIn ? (
           <>
             <div className="f"><label htmlFor="e_rack">Rack number</label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
-            <div className="f"><label htmlFor="e_party">Received from (supplier)</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
+            <div className="f"><label htmlFor="e_party">{useGp ? 'Returned by' : 'Received from (supplier)'}</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
             <div className="f"><label htmlFor="e_doc">Invoice / GRN no.</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
-            <div className="f"><label htmlFor="e_cost">Cost per unit (₹)</label>
-              <input id="e_cost" type="number" min="0" step="any" inputMode="decimal" placeholder={item?.last_cost != null ? 'Last: ' + rs(item.last_cost) : 'e.g. 125.50'} value={f.cost} onChange={set('cost')} />
-              {Number(f.qty) > 0 && Number(f.cost) > 0 && <div className="note">Value {rs(Number(f.qty) * Number(f.cost))}</div>}</div>
-            <div className="f"><label htmlFor="e_ind">Indent</label>
-              <select id="e_ind" value={f.indent} onChange={pickIndent}>
-                <option value="">No indent</option>
-                {mine.length > 0 && <optgroup label="For this product">{mine.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
-                {fresh.length > 0 && <optgroup label="New products">{fresh.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
-                {others.length > 0 && <optgroup label="Other products">{others.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
-              </select>
-              {ind && !wrongIndent && Number(f.qty) > 0 && (
-                <div className={'note' + (Number(f.qty) > Number(ind.pending_qty) ? ' warn' : '')}>
-                  {Number(f.qty) === Number(ind.pending_qty) ? 'Indent will be completed.'
-                    : Number(f.qty) < Number(ind.pending_qty) ? `${fmt(Number(ind.pending_qty) - Number(f.qty))} will stay pending on this indent.`
-                    : `More than the ${fmt(ind.pending_qty)} pending. It will be saved and the indent moves to Error indents.`}
+            {!useGp && (
+              <div className="f"><label htmlFor="e_cost">Cost per unit (₹)</label>
+                <input id="e_cost" type="number" min="0" step="any" inputMode="decimal" placeholder={item?.last_cost != null ? 'Last: ' + rs(item.last_cost) : 'e.g. 125.50'} value={f.cost} onChange={set('cost')} />
+                {Number(f.qty) > 0 && Number(f.cost) > 0 && <div className="note">Value {rs(Number(f.qty) * Number(f.cost))}</div>}</div>
+            )}
+
+            {mustLink && (
+              <div className="f full"><span className="lbl" id="l_against">Received against <i>*</i></span>
+                <div className="seg" role="radiogroup" aria-labelledby="l_against">
+                  <button type="button" role="radio" aria-checked={f.against === 'indent'} className={f.against === 'indent' ? 'on' : ''} onClick={() => pickAgainst('indent')}>Indent</button>
+                  <button type="button" role="radio" aria-checked={f.against === 'gp'} className={f.against === 'gp' ? 'on' : ''} onClick={() => pickAgainst('gp')}>Gate pass{gpOpen.length ? ` (${gpOpen.length} open)` : ''}</button>
                 </div>
-              )}
-              {wrongIndent && <div className="note warn">This indent is for {ind.product_name}, not this barcode.</div>}
-            </div>
+                {!f.against && <div className="note">This product is already registered, so choose an indent (new purchase) or a gate pass (goods coming back).</div>}
+              </div>
+            )}
+
+            {(!mustLink || f.against === 'indent') && (
+              <div className={'f' + (mustLink ? ' full' : '')}><label htmlFor="e_ind">Indent{mustLink && <i> *</i>}</label>
+                <select id="e_ind" value={f.indent} onChange={pickIndent}>
+                  <option value="">{mustLink ? 'Choose indent…' : 'No indent'}</option>
+                  {mine.length > 0 && <optgroup label="For this product">{mine.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
+                  {fresh.length > 0 && <optgroup label="New products">{fresh.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
+                  {others.length > 0 && <optgroup label="Other products">{others.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
+                </select>
+                {ind && !wrongIndent && Number(f.qty) > 0 && (
+                  <div className={'note' + (Number(f.qty) > Number(ind.pending_qty) ? ' warn' : '')}>
+                    {Number(f.qty) === Number(ind.pending_qty) ? 'Indent will be completed.'
+                      : Number(f.qty) < Number(ind.pending_qty) ? `${fmt(Number(ind.pending_qty) - Number(f.qty))} will stay pending on this indent.`
+                      : `More than the ${fmt(ind.pending_qty)} pending. It will be saved and the indent moves to Error indents.`}
+                  </div>
+                )}
+                {wrongIndent && <div className="note warn">This indent is for {ind.product_name}, not this barcode.</div>}
+                {mustLink && !pendingIndents.length && <div className="note warn">There are no pending indents. Create one under Indent first.</div>}
+              </div>
+            )}
+
+            {useGp && (
+              <div className="f full"><label htmlFor="e_gp">Gate pass <i>*</i></label>
+                {gpOpen.length > 0 ? (
+                  <div className="gppick">
+                    <input type="search" placeholder="Search gate pass no., person, plant or place" aria-label="Search gate passes" value={gpQ} onChange={(e) => setGpQ(e.target.value)} />
+                    <select id="e_gp" value={f.gp} onChange={pickGp}>
+                      <option value="">{gpShown.length ? `Choose gate pass… (${gpShown.length})` : 'No gate pass matches the search'}</option>
+                      {gpShown.map((g) => (
+                        <option key={g.id} value={g.id}>{g.gp_no} · {longDate(g.created_at)}{g.issued_to ? ' · ' + g.issued_to : ''}{g.plants ? ' · ' + g.plants : ''} · {fmt(g.left)} {item.unit} can come back</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : <div className="note warn">No open gate pass has this product on it (or everything on it has already come back). Choose &quot;Indent&quot; instead.</div>}
+                {gpSel && (
+                  <div className={'note' + (Number(f.qty) > gpSel.left ? ' warn' : '')}>
+                    Went out on {gpSel.gp_no}: <b>{fmt(gpSel.line.out_qty)} {item.unit}</b> · already received back: {fmt(gpSel.line.in_qty)} · can come back now: <b>{fmt(gpSel.left)}</b>.
+                    {Number(f.qty) > gpSel.left ? ' The quantity is more than that.' : ' Valued at the last cost per unit.'}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <>
