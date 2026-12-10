@@ -110,10 +110,12 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     const qty = Number(f.qty);
     if (!item && !f.name.trim()) return setErr('Enter the item name.');
     if (!item && !f.category) return setErr('Choose a category.');
+    if (!item && !(Number(f.min_stock) > 0)) return setErr('Enter the low-stock alert level (more than 0).');
     if (!(qty > 0)) return setErr('Enter a quantity greater than zero.');
     if (!isIn && qty > Number(item.balance)) return setErr(`Only ${fmt(item.balance)} ${item.unit} in stock. You can't send out ${fmt(qty)}.`);
     const cost = f.cost.trim() === '' ? null : Number(f.cost);
-    if (isIn && cost != null && !(cost >= 0)) return setErr('Cost per unit must be a number (0 or more).');
+    if (isIn && !f.rack_no.trim()) return setErr('Enter the rack number.');
+    if (isIn && !useGp && !(cost > 0)) return setErr('Enter the cost per unit (more than 0).');
     if (mustLink && !f.against) return setErr('This product is already registered. Choose whether it comes in against an indent or a gate pass.');
     if (mustLink && f.against === 'indent' && !ind) return setErr('Choose the indent.');
     if (useGp && !gpSel) return setErr(gpOpen.length ? 'Choose the gate pass.' : 'No open gate pass has this product on it. Choose "Indent" instead.');
@@ -195,7 +197,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
               </select></div>
             <div className="f"><label htmlFor="i_unit">Unit</label>
               <select id="i_unit" value={f.unit} onChange={set('unit')}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></div>
-            <div className="f"><label htmlFor="i_min">Low-stock alert at</label><input id="i_min" type="number" min="0" inputMode="numeric" placeholder="Optional" value={f.min_stock} onChange={set('min_stock')} /></div>
+            <div className="f"><label htmlFor="i_min">Low-stock alert at <i>*</i></label><input id="i_min" type="number" min="1" step="any" inputMode="decimal" placeholder="e.g. 5" value={f.min_stock} onChange={set('min_stock')} /></div>
           </div>
         </>
       )}
@@ -205,7 +207,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           <input id="e_qty" ref={item ? first : null} className="big" type="number" min="1" step="any" inputMode="decimal" value={f.qty} onChange={set('qty')} /></div>
         {isIn ? (
           <>
-            <div className="f"><label htmlFor="e_rack">Rack number</label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
+            <div className="f"><label htmlFor="e_rack">Rack number <i>*</i></label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
             {useGp ? (
               <div className="f"><label htmlFor="e_party">Returned by</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
             ) : (
@@ -218,7 +220,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
             )}
             <div className="f"><label htmlFor="e_doc">Invoice / GRN no.</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
             {!useGp && (
-              <div className="f"><label htmlFor="e_cost">Cost per unit (₹)</label>
+              <div className="f"><label htmlFor="e_cost">Cost per unit (₹) <i>*</i></label>
                 <input id="e_cost" type="number" min="0" step="any" inputMode="decimal" placeholder={item?.last_cost != null ? 'Last: ' + rs(item.last_cost) : 'e.g. 125.50'} value={f.cost} onChange={set('cost')} />
                 {Number(f.qty) > 0 && Number(f.cost) > 0 && <div className="note">Value {rs(Number(f.qty) * Number(f.cost))}</div>}</div>
             )}
