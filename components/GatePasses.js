@@ -173,7 +173,6 @@ function Details({ gp, onClose, onPdf, onReceive, say }) {
         <div><dt>Value</dt><dd>{rs(gp.out_value)}</dd></div>
         <div><dt>Received back</dt><dd>{fmt(gp.in_qty)}</dd></div>
         <div><dt>Last stock IN</dt><dd>{gp.last_in_at ? when(gp.last_in_at) : '—'}</dd></div>
-        {gp.vehicle && <div><dt>Vehicle</dt><dd>{gp.vehicle}</dd></div>}
       </dl>
       {gp.note && <p className="note">Note: {gp.note}</p>}
       <div className="acts">

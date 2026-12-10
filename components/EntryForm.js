@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
+import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [] }) {
   const isIn = mode === 'in';
   // A registered product must come in against an indent or a gate pass (new products: indent optional)
   const mustLink = isIn && !!item && gpReady;
@@ -14,7 +15,6 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     cost: item?.last_cost != null ? String(item.last_cost) : '', indent: '',
     against: preset?.gp ? 'gp' : '', gp: preset?.gp ? String(preset.gp) : '',
   });
-  const [gpQ, setGpQ] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const first = useRef(null);
@@ -37,16 +37,30 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     .filter((l) => l.code === code && Number(l.out_qty) > Number(l.in_qty) && gpById[String(l.gate_pass_id)])
     .map((l) => ({ ...gpById[String(l.gate_pass_id)], line: l, left: Number(l.out_qty) - Number(l.in_qty) }))
     .sort((a, b) => b.id - a.id);
-  const gql = gpQ.trim().toLowerCase();
-  const gpShown = gpOpen.filter((g) => !gql || [g.gp_no, g.issued_to, g.plants, g.places, g.note].some((v) => (v || '').toLowerCase().includes(gql)) || String(g.id) === f.gp);
   const gpSel = useGp ? gpOpen.find((g) => String(g.id) === f.gp) || null : null;
+
+  // Search-box options
+  const indentOpt = (grp) => (i) => ({ key: i.id, group: grp, label: `${i.indent_no} - ${i.product_name}`, sub: `${fmt(i.pending_qty)} ${i.unit} pending · ${longDate(i.created_at)}`, search: i.code || '', exact: [i.indent_no] });
+  const indentOptions = [...mine.map(indentOpt('For this product')), ...fresh.map(indentOpt('New products')), ...others.map(indentOpt('Other products'))];
+  const gpOptions = gpOpen.map((g) => ({
+    key: g.id, label: `${g.gp_no}${g.issued_to ? ' · ' + g.issued_to : ''}`,
+    sub: `${longDate(g.created_at)}${g.plants ? ' · ' + g.plants : ''}${g.places ? ' · ' + g.places : ''} · ${fmt(g.left)} ${item?.unit || ''} can come back`,
+    search: g.note || '', exact: [g.gp_no],
+  }));
+  // Vendors: those who supplied this product first, then everyone else
+  const suppliedHere = new Set(vendorProducts.filter((v) => v.code === code).map((v) => v.vendor_id));
+  const vendorOptions = [...vendors].sort((a, b) => (suppliedHere.has(b.id) - suppliedHere.has(a.id)) || a.name.localeCompare(b.name))
+    .map((v) => ({ key: v.id, label: v.name, group: suppliedHere.size ? (suppliedHere.has(v.id) ? 'Supplied this product' : 'Other vendors') : undefined,
+      sub: [v.phone, v.gstin && 'GST ' + v.gstin, `${fmt(v.product_count)} product${Number(v.product_count) === 1 ? '' : 's'}`].filter(Boolean).join(' · '), search: v.contact_person || '' }));
+  const normName = (t) => t.trim().replace(/\s+/g, ' ');
+  const vendorMatch = vendors.find((v) => v.name.toLowerCase() === normName(f.party).toLowerCase()) || null;
 
   function pickAgainst(v) {
     setF((p) => ({ ...p, against: v, indent: v === 'gp' ? '' : p.indent, gp: v === 'indent' ? '' : p.gp }));
   }
 
-  function pickGp(e) {
-    const v = e.target.value;
+  function pickGp(o) {
+    const v = o ? String(o.key) : '';
     const g = gpOpen.find((x) => String(x.id) === v);
     setF((p) => ({
       ...p,
@@ -61,8 +75,8 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (preset?.gp && gpSel && !f.qty) setF((p) => ({ ...p, qty: String(gpSel.left), party: p.party || gpSel.issued_to || '' }));
   }, [preset?.gp, gpSel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function pickIndent(e) {
-    const v = e.target.value;
+  function pickIndent(o) {
+    const v = o ? String(o.key) : '';
     const chosen = pendingIndents.find((i) => String(i.id) === v);
     setF((p) => ({
       ...p,
@@ -121,7 +135,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     }
     const { error } = await supabase.from('movements').insert({
       code, type: mode, qty,
-      party: f.party.trim() || null,
+      party: (isIn && !useGp && vendorMatch ? vendorMatch.name : normName(f.party)) || null,
       designation: isIn ? null : f.designation.trim() || null,
       plant: isIn ? null : f.plant || null,
       place: isIn ? null : f.place.trim() || null,
@@ -192,7 +206,16 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
         {isIn ? (
           <>
             <div className="f"><label htmlFor="e_rack">Rack number</label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
-            <div className="f"><label htmlFor="e_party">{useGp ? 'Returned by' : 'Received from (supplier)'}</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
+            {useGp ? (
+              <div className="f"><label htmlFor="e_party">Returned by</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
+            ) : (
+              <div className="f"><label htmlFor="e_party">Vendor name</label>
+                <Combo id="e_party" free options={vendorOptions} text={f.party} onText={(t) => setF((p) => ({ ...p, party: t }))} placeholder="Type to search vendors" />
+                {f.party.trim() && (vendorMatch
+                  ? <div className="note">{vendorMatch.phone ? vendorMatch.phone + ' · ' : ''}{fmt(vendorMatch.entries)} stock IN entries so far</div>
+                  : <div className="note"><span className="newtag">New vendor</span> will be added to the vendor register</div>)}
+              </div>
+            )}
             <div className="f"><label htmlFor="e_doc">Invoice / GRN no.</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
             {!useGp && (
               <div className="f"><label htmlFor="e_cost">Cost per unit (₹)</label>
@@ -212,12 +235,8 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
 
             {(!mustLink || f.against === 'indent') && (
               <div className={'f' + (mustLink ? ' full' : '')}><label htmlFor="e_ind">Indent{mustLink && <i> *</i>}</label>
-                <select id="e_ind" value={f.indent} onChange={pickIndent}>
-                  <option value="">{mustLink ? 'Choose indent…' : 'No indent'}</option>
-                  {mine.length > 0 && <optgroup label="For this product">{mine.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
-                  {fresh.length > 0 && <optgroup label="New products">{fresh.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
-                  {others.length > 0 && <optgroup label="Other products">{others.map((i) => <option key={i.id} value={i.id}>{i.indent_no} - {i.product_name} ({fmt(i.pending_qty)} {i.unit} pending)</option>)}</optgroup>}
-                </select>
+                <Combo id="e_ind" options={indentOptions} value={f.indent} onPick={pickIndent}
+                  placeholder={mustLink ? 'Type indent no. or product name' : 'No indent (type to search)'} emptyText="No pending indent matches" />
                 {ind && !wrongIndent && Number(f.qty) > 0 && (
                   <div className={'note' + (Number(f.qty) > Number(ind.pending_qty) ? ' warn' : '')}>
                     {Number(f.qty) === Number(ind.pending_qty) ? 'Indent will be completed.'
@@ -233,15 +252,8 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
             {useGp && (
               <div className="f full"><label htmlFor="e_gp">Gate pass <i>*</i></label>
                 {gpOpen.length > 0 ? (
-                  <div className="gppick">
-                    <input type="search" placeholder="Search gate pass no., person, plant or place" aria-label="Search gate passes" value={gpQ} onChange={(e) => setGpQ(e.target.value)} />
-                    <select id="e_gp" value={f.gp} onChange={pickGp}>
-                      <option value="">{gpShown.length ? `Choose gate pass… (${gpShown.length})` : 'No gate pass matches the search'}</option>
-                      {gpShown.map((g) => (
-                        <option key={g.id} value={g.id}>{g.gp_no} · {longDate(g.created_at)}{g.issued_to ? ' · ' + g.issued_to : ''}{g.plants ? ' · ' + g.plants : ''} · {fmt(g.left)} {item.unit} can come back</option>
-                      ))}
-                    </select>
-                  </div>
+                  <Combo id="e_gp" options={gpOptions} value={f.gp} onPick={pickGp}
+                    placeholder="Type gate pass no., person, plant or place" emptyText="No open gate pass with this product matches" />
                 ) : <div className="note warn">No open gate pass has this product on it (or everything on it has already come back). Choose &quot;Indent&quot; instead.</div>}
                 {gpSel && (
                   <div className={'note' + (Number(f.qty) > gpSel.left ? ' warn' : '')}>

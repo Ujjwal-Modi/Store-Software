@@ -12,6 +12,7 @@ import Logo from './Logo';
 import Dashboard from './Dashboard';
 import Indents from './Indents';
 import GatePasses from './GatePasses';
+import Vendors from './Vendors';
 
 const MOVE_FIELDS = 'id, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
 const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
@@ -25,11 +26,15 @@ const gpOf = (m) => {
 
 export default function Register({ session }) {
   const userId = session.user.id;
-  const [view, setView] = useState('dash'); // dash | scan | indent | products | gatepass | users
+  const [view, setView] = useState('dash'); // dash | scan | indent | products | gatepass | vendors | users
   const [gatePasses, setGatePasses] = useState([]);
   const [gpLines, setGpLines] = useState([]);
   const [gpReady, setGpReady] = useState(false);
   const [gpOpen, setGpOpen] = useState(null); // gate pass whose details are open
+  const [vendors, setVendors] = useState([]);
+  const [vendorProducts, setVendorProducts] = useState([]);
+  const [vendorReady, setVendorReady] = useState(false);
+  const [vendorOpen, setVendorOpen] = useState(null);
   const [preset, setPreset] = useState(null); // { gp } when receiving back from a gate pass
   const [indents, setIndents] = useState([]);
   const [version, setVersion] = useState(0);
@@ -63,13 +68,15 @@ export default function Register({ session }) {
   }, []);
 
   const load = useCallback(async () => {
-    let [s, m, t, ix, gs, gl] = await Promise.all([
+    let [s, m, t, ix, gs, gl, vs, vp] = await Promise.all([
       supabase.from('stock_balance').select('*').order('name'),
       supabase.from('movements').select(MOVE_FIELDS6).order('created_at', { ascending: false }).limit(300),
       supabase.from('movements').select('type, qty').gte('created_at', startOfToday().toISOString()),
       supabase.from('indents').select('*, profiles(full_name)').order('id', { ascending: false }).limit(3000),
       supabase.from('gate_pass_summary').select('*').order('id', { ascending: false }).limit(5000),
       supabase.from('gate_pass_lines').select('*').limit(50000),
+      supabase.from('vendor_summary').select('*').order('name').limit(10000),
+      supabase.from('vendor_products').select('*').limit(50000),
     ]);
     // Update 6 not run yet: load the log without the gate pass link on stock IN
     if (m.error) m = await supabase.from('movements').select(MOVE_FIELDS).order('created_at', { ascending: false }).limit(300);
@@ -89,6 +96,10 @@ export default function Register({ session }) {
     setGpReady(gpOk);
     setGatePasses(gpOk ? gs.data : []);
     setGpLines(gpOk ? gl.data : []);
+    const vOk = gpOk && !vs.error && !vp.error;
+    setVendorReady(vOk);
+    setVendors(vOk ? vs.data : []);
+    setVendorProducts(vOk ? vp.data : []);
     setVersion((v) => v + 1);
     const tt = { in: 0, out: 0 };
     for (const r of t.data) tt[r.type] += Number(r.qty);
@@ -107,6 +118,7 @@ export default function Register({ session }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'indents' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_pass_items' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_passes' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, reload)
       .subscribe();
     return () => { clearTimeout(timer.current); clearTimeout(toastTimer.current); supabase.removeChannel(ch); };
   }, [load, userId]);
@@ -181,7 +193,7 @@ export default function Register({ session }) {
     const { data, error } = await supabase.from('movements').select(gpReady ? MOVE_FIELDS6 : MOVE_FIELDS).order('created_at').range(0, 49999);
     if (error) return say('Export failed: ' + error.message, true);
     downloadCsv(`movement-log${rf ? '-rack-' + rf : ''}-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Supplier / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Received back on gate pass', 'Rack no.', 'Remarks', 'Entered by'],
+      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Vendor / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Received back on gate pass', 'Rack no.', 'Remarks', 'Entered by'],
       ...data.filter(rackMatch).map((m) => [when(m.created_at), m.type.toUpperCase(), m.items?.name, m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.gate_pass_id ? gpNo[m.gate_pass_id] || m.gate_pass_id : '', m.rack_no, m.note, m.profiles?.full_name]),
     ]);
   }
@@ -243,6 +255,7 @@ export default function Register({ session }) {
           {tab('indent', 'Indent')}
           {tab('products', 'All products')}
           {tab('gatepass', 'Gate passes')}
+          {tab('vendors', 'Vendors')}
           {isAdmin && tab('users', 'Manage users')}
         </div>
       </nav>
@@ -250,6 +263,12 @@ export default function Register({ session }) {
       {needsUpdate && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for indents, cost and gate passes: run <code>supabase/update-4-indent-gatepass.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
+      {loaded && gpReady && !vendorReady && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for the vendor register: run <code>supabase/update-7-vendors.sql</code> in Supabase → SQL Editor, then reload this page.</div>
         </div>
       )}
 
@@ -310,6 +329,8 @@ export default function Register({ session }) {
                   gatePasses={gatePasses}
                   gpLines={gpLines}
                   preset={mode === 'in' ? preset : null}
+                  vendors={vendors}
+                  vendorProducts={vendorProducts}
                 />
               </div>
             </section>
@@ -361,7 +382,7 @@ export default function Register({ session }) {
                 : (
                   <div className="scroll">
                     <table className="stack">
-                      <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th>Supplier / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{isAdmin && <th />}</tr></thead>
+                      <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{isAdmin && <th />}</tr></thead>
                       <tbody>
                         {shownMoves.map((m) => { const gp = gpOf(m); return (
                           <tr key={m.id} className={gpSel.has(m.id) ? 'sel' : ''}>
@@ -371,7 +392,7 @@ export default function Register({ session }) {
                             <td data-l="Item">{m.items?.name || m.code}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
                             <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                             <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
-                            <td data-l="Supplier / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
+                            <td data-l="Vendor / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
                             <td data-l="Plant / Place">{m.plant}{m.place && <div className="note">{m.place}</div>}</td>
                             <td data-l="Invoice / Gate pass">{m.doc_no}{m.gate_pass_id && <button type="button" className="linkbtn" onClick={() => openGatePass(m.gate_pass_id)} title="Open this gate pass">{gpNo[m.gate_pass_id] || 'Gate pass'} ↗</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id)} title="Download this gate pass again">{gp.no} ⤓</button>}</td>
                             <td data-l="Rack">{m.rack_no}</td>
@@ -394,6 +415,10 @@ export default function Register({ session }) {
         <GatePasses gatePasses={gatePasses} gpLines={gpLines} loaded={loaded} ready={gpReady || !loaded}
           openId={gpOpen} setOpenId={setGpOpen} onPdf={printGatePass} say={say}
           onReceive={(code, id) => entryFromProducts(code, 'in', { gp: id })} />
+      )}
+      {view === 'vendors' && (
+        <Vendors vendors={vendors} vendorProducts={vendorProducts} stock={stock} loaded={loaded} ready={vendorReady || !loaded}
+          isAdmin={isAdmin} openId={vendorOpen} setOpenId={setVendorOpen} say={say} />
       )}
       {view === 'users' && isAdmin && <AdminUsers myId={userId} />}
 

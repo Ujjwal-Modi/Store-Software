@@ -35,6 +35,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before Stock IN against a gate pass was added?** Also run `supabase/update-6-gatepass-stock-in.sql` once in the SQL Editor. It adds the gate pass link on Stock IN and the **Gate passes** screen without touching existing data.
 
+> **Set up before the Vendor register was added?** Also run `supabase/update-7-vendors.sql` once in the SQL Editor (after update 6). It creates the vendor register and links your old Stock IN entries to vendors using the supplier names already typed.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -161,7 +163,9 @@ The item now appears under **All products**.
 | Need to buy something | **Indent** → type the product name and pick it from the list (its last cost fills in; anything not in the list becomes a new product) → quantity → **Add to list** → repeat → **Create indents**. Each product gets its own indent number (IND-00001…). |
 | Requirement file later | **Indent** → **Pending** → tick the indents → **Generate requirement file (PDF)** |
 | Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice, **cost per unit**, **indent** → Save. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. A product that is **already registered** must come in against an **Indent** or a **Gate pass**; for a new product the indent is optional. |
-| Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → search and pick the gate pass → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
+| Vendor name on Stock IN | Start typing in **Vendor name**: a list of vendors drops down (ones who supplied this product come first). Pick one, or type a new name. A new name is added to the vendor register automatically. |
+| Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → type in the gate pass box and pick from the list → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
+| See vendors | **Vendors** → search by name, phone or GSTIN → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to add contact person, phone, email, GSTIN and address. |
 | See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
 | Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |
 | Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
@@ -213,6 +217,8 @@ components/Logo.js               Teakay logo (public/teakay-logo.png)
 components/EntryForm.js          IN / OUT entry slip (cost, indent, plant, place)
 components/Dashboard.js          home page: values, low stock, most moving stock, plants, charts
 components/BarChart.js           bar chart by date
+components/Combo.js              one search box with a drop-down list (gate pass, indent, vendor, product filter)
+components/Vendors.js            Vendor register: list, filters, vendor details, products, stock IN
 components/GatePasses.js         Gate passes list and details (items out, stock IN against each gate pass)
 components/Indents.js            create indents, pending / completed / error lists, requirement file
 lib/pdf.js                       Requirement file and Gate pass PDFs
@@ -227,5 +233,6 @@ supabase/update-3-designation-plant.sql  run once if you set up before Designati
 supabase/update-4-indent-gatepass.sql    run once if you set up before Indents / Gate pass / Dashboard were added
 supabase/update-5-server-access.sql      run once if Manage users says "Only admins" while you are admin
 supabase/update-6-gatepass-stock-in.sql  run once to add Stock IN against a gate pass and the Gate passes screen
+supabase/update-7-vendors.sql            run once to add the Vendor register
 .env.example                     list of the 3 keys
 ```
