@@ -165,7 +165,7 @@ The item now appears under **All products**.
 | Goods arrive | **Stock IN** → scan → quantity, rack number, supplier, invoice, **cost per unit**, **indent** → Save. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. A product that is **already registered** must come in against an **Indent** or a **Gate pass**; for a new product the indent is optional. |
 | Vendor name on Stock IN | Start typing in **Vendor name**: a list of vendors drops down (ones who supplied this product come first). Pick one, or type a new name. A new name is added to the vendor register automatically. |
 | Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → type in the gate pass box and pick from the list → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
-| See vendors | **Vendors** → search by name, phone or GSTIN → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to add contact person, phone, email, GSTIN and address. |
+| See vendors | **Vendors** → search by name → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to rename a vendor or add a note. |
 | See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
 | Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |
 | Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
@@ -174,6 +174,7 @@ The item now appears under **All products**.
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
 | Phone/laptop camera | **Scan with camera** → allow camera access |
 | Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates, and a linked indent goes back to pending. |
+| Going back | The browser / phone **Back** button goes to the previous screen or closes the open details, instead of leaving the site. |
 | Report for Excel | **Download CSV** on All products (downloads what the filters show), on a product's history, or on the Movement log |
 
 The app refuses a Stock OUT that is more than the stock available, even if two people scan the same item at the same moment.

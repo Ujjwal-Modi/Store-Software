@@ -19,6 +19,8 @@ const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
 const OLD_FIELDS = 'id, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
 
 // Gate pass a movement is on (the link comes back as an object or a one-item list)
+const START = { view: 'dash', gp: null, vendor: null, prod: null, prodShow: 'all' };
+
 const gpOf = (m) => {
   const g = Array.isArray(m.gate_pass_items) ? m.gate_pass_items[0] : m.gate_pass_items;
   return g ? { id: g.gate_pass_id, no: g.gate_passes?.gp_no } : null;
@@ -26,20 +28,23 @@ const gpOf = (m) => {
 
 export default function Register({ session }) {
   const userId = session.user.id;
-  const [view, setView] = useState('dash'); // dash | scan | indent | products | gatepass | vendors | users
+  // Screen + open details live in one place and in the browser history, so Back goes to the previous screen
+  const [nav, setNav] = useState(START);
+  const navRef = useRef(START);
+  const view = nav.view; // dash | scan | indent | products | gatepass | vendors | users
   const [gatePasses, setGatePasses] = useState([]);
   const [gpLines, setGpLines] = useState([]);
   const [gpReady, setGpReady] = useState(false);
-  const [gpOpen, setGpOpen] = useState(null); // gate pass whose details are open
+  const gpOpen = nav.gp; // gate pass whose details are open
   const [vendors, setVendors] = useState([]);
   const [vendorProducts, setVendorProducts] = useState([]);
   const [vendorReady, setVendorReady] = useState(false);
-  const [vendorOpen, setVendorOpen] = useState(null);
+  const vendorOpen = nav.vendor;
   const [preset, setPreset] = useState(null); // { gp } when receiving back from a gate pass
   const [indents, setIndents] = useState([]);
   const [version, setVersion] = useState(0);
   const [indentTab, setIndentTab] = useState('pending');
-  const [prodShow, setProdShow] = useState('all');
+  const prodShow = nav.prodShow;
   const [gpSel, setGpSel] = useState(() => new Set());
   const [gpNote, setGpNote] = useState('');
   const [gpBusy, setGpBusy] = useState(false);
@@ -125,6 +130,43 @@ export default function Register({ session }) {
 
   useEffect(() => { if (view === 'scan') scanRef.current?.focus(); }, [view]);
 
+  // ---- Browser Back / Forward between screens and details ----
+  const go = useCallback((patch, opened = null) => {
+    const cur = navRef.current;
+    const next = { ...cur, ...patch };
+    if (Object.keys(next).every((k) => next[k] === cur[k])) return;
+    navRef.current = next;
+    setNav(next);
+    // Switching from one open details panel to another of the same kind replaces it, so Close / Back still goes back to the list
+    if (opened && cur[opened] != null && next.view === cur.view) window.history.replaceState({ app: 1, ...next, opened: window.history.state?.opened ?? null }, '');
+    else window.history.pushState({ app: 1, ...next, opened }, '');
+    if (patch.view && patch.view !== cur.view) window.scrollTo({ top: 0 });
+  }, []);
+
+  // Close a details panel: step back if it was just opened, otherwise just close it
+  const closeDetail = useCallback((key) => {
+    const st = window.history.state;
+    if (st?.app && st.opened === key && st[key] != null) { window.history.back(); return; }
+    const next = { ...navRef.current, [key]: null };
+    navRef.current = next;
+    setNav(next);
+    window.history.replaceState({ app: 1, ...next }, '');
+  }, []);
+
+  useEffect(() => {
+    window.history.replaceState({ app: 1, ...navRef.current }, '');
+    const onPop = (e) => {
+      const st = e.state?.app ? e.state : START;
+      const next = { view: st.view || 'dash', gp: st.gp ?? null, vendor: st.vendor ?? null, prod: st.prod ?? null, prodShow: st.prodShow || 'all' };
+      navRef.current = next;
+      setNav(next);
+      setCurrent(null);
+      setCamera(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   const byCode = useMemo(() => Object.fromEntries(stock.map((i) => [i.code, i])), [stock]);
   const isAdmin = profile?.role === 'admin';
   const uniq = (arr) => [...new Set(arr.map((v) => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
@@ -135,8 +177,7 @@ export default function Register({ session }) {
   const gpNo = useMemo(() => Object.fromEntries(gatePasses.map((g) => [g.id, g.gp_no])), [gatePasses]);
 
   function openGatePass(id) {
-    setGpOpen(id);
-    setView('gatepass');
+    go({ view: 'gatepass', gp: id }, 'gp');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -152,7 +193,7 @@ export default function Register({ session }) {
   function entryFromProducts(code, m, pre = null) {
     setPreset(pre);
     setMode(m);
-    setView('scan');
+    go({ view: 'scan' });
     openEntry(code);
   }
 
@@ -233,7 +274,7 @@ export default function Register({ session }) {
   const t0 = startOfToday();
   const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0 : m.type === lf)));
   const tab = (v, label) => (
-    <button type="button" className={'tab' + (view === v ? ' on' : '')} aria-current={view === v ? 'page' : undefined} onClick={() => { if (v === 'products') setProdShow('all'); setView(v); }}>{label}</button>
+    <button type="button" className={'tab' + (view === v ? ' on' : '')} aria-current={view === v ? 'page' : undefined} onClick={() => go(v === 'products' ? { view: v, prodShow: 'all', prod: null } : { view: v })}>{label}</button>
   );
 
   return (
@@ -280,8 +321,8 @@ export default function Register({ session }) {
 
       {view === 'dash' && (
         <Dashboard stock={stock} indents={indents} version={version} say={say}
-          onLow={() => { setProdShow('low'); setView('products'); }}
-          onIndents={(t) => { setIndentTab(t); setView('indent'); }} />
+          onLow={() => go({ view: 'products', prodShow: 'low', prod: null })}
+          onIndents={(t) => { setIndentTab(t); go({ view: 'indent' }); }} />
       )}
 
       {view === 'indent' && (
@@ -410,15 +451,16 @@ export default function Register({ session }) {
         </>
       )}
 
-      {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say} />}
+      {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say}
+        openId={nav.prod} setOpenId={(c) => (c == null ? closeDetail('prod') : go({ prod: c }, 'prod'))} />}
       {view === 'gatepass' && (
         <GatePasses gatePasses={gatePasses} gpLines={gpLines} loaded={loaded} ready={gpReady || !loaded}
-          openId={gpOpen} setOpenId={setGpOpen} onPdf={printGatePass} say={say}
+          openId={gpOpen} setOpenId={(id) => (id == null ? closeDetail('gp') : go({ gp: id }, 'gp'))} onPdf={printGatePass} say={say}
           onReceive={(code, id) => entryFromProducts(code, 'in', { gp: id })} />
       )}
       {view === 'vendors' && (
         <Vendors vendors={vendors} vendorProducts={vendorProducts} stock={stock} loaded={loaded} ready={vendorReady || !loaded}
-          isAdmin={isAdmin} openId={vendorOpen} setOpenId={setVendorOpen} say={say} />
+          isAdmin={isAdmin} openId={vendorOpen} setOpenId={(id) => (id == null ? closeDetail('vendor') : go({ vendor: id }, 'vendor'))} say={say} />
       )}
       {view === 'users' && isAdmin && <AdminUsers myId={userId} />}
 

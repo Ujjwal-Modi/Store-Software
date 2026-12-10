@@ -31,7 +31,7 @@ export default function Vendors({ vendors, vendorProducts, stock, loaded, ready,
 
   const ql = q.trim().toLowerCase();
   const list = vendors.filter((v) => {
-    if (ql && ![v.name, v.contact_person, v.phone, v.email, v.gstin, v.address].some((x) => (x || '').toLowerCase().includes(ql))) return false;
+    if (ql && ![v.name, v.note].some((x) => (x || '').toLowerCase().includes(ql))) return false;
     const ps = byVendor[v.id] || [];
     if (prod && !ps.some((p) => p.code === prod)) return false;
     if (cat && !ps.some((p) => p.category === cat)) return false;
@@ -44,8 +44,8 @@ export default function Vendors({ vendors, vendorProducts, stock, loaded, ready,
 
   function exportCsv() {
     downloadCsv(`vendors-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Vendor', 'Contact person', 'Phone', 'Email', 'GSTIN', 'Address', 'Categories', 'Products', 'Stock IN entries', 'Total value', 'First stock IN', 'Last stock IN', ...(prod ? [`${prodName}: qty`, `${prodName}: last rate`] : []), 'Note'],
-      ...list.map((v) => { const r = prodRow(v); return [v.name, v.contact_person, v.phone, v.email, v.gstin, v.address, v.categories, v.product_count, v.entries, v.total_value, v.first_in_at ? when(v.first_in_at) : '', v.last_in_at ? when(v.last_in_at) : '', ...(prod ? [r?.qty, r?.last_rate] : []), v.note]; }),
+      ['Vendor', 'Categories', 'Products', 'Stock IN entries', 'Total value', 'First stock IN', 'Last stock IN', ...(prod ? [`${prodName}: qty`, `${prodName}: last rate`] : []), 'Note'],
+      ...list.map((v) => { const r = prodRow(v); return [v.name, v.categories, v.product_count, v.entries, v.total_value, v.first_in_at ? when(v.first_in_at) : '', v.last_in_at ? when(v.last_in_at) : '', ...(prod ? [r?.qty, r?.last_rate] : []), v.note]; }),
     ]);
   }
 
@@ -65,7 +65,7 @@ export default function Vendors({ vendors, vendorProducts, stock, loaded, ready,
           <button type="button" onClick={exportCsv} disabled={!list.length}>Download CSV</button>
         </div>
         <div className="filters vfilters">
-          <input type="search" placeholder="Search vendor name, contact, phone or GSTIN" aria-label="Search vendors" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" placeholder="Search vendor name" aria-label="Search vendors" value={q} onChange={(e) => setQ(e.target.value)} />
           <Combo id="v_prod" ariaLabel="Filter by product" options={prodOptions} value={prod} onPick={(o) => setProd(o ? o.key : '')}
             placeholder="Filter by product (type to search)" emptyText="No vendor has supplied a product like that" />
           <select aria-label="Filter by category" value={cat} onChange={(e) => setCat(e.target.value)}>
@@ -82,14 +82,13 @@ export default function Vendors({ vendors, vendorProducts, stock, loaded, ready,
           : (
             <div className="scroll">
               <table className="stack">
-                <thead><tr><th>Vendor</th><th>Contact</th><th>Categories</th><th className="num">Products</th><th className="num">Stock IN</th><th className="num">Total value</th>{prod && <><th className="num">{prodName}: qty</th><th className="num">Last rate</th></>}<th>Last stock IN</th></tr></thead>
+                <thead><tr><th>Vendor</th><th>Categories</th><th className="num">Products</th><th className="num">Stock IN</th><th className="num">Total value</th>{prod && <><th className="num">{prodName}: qty</th><th className="num">Last rate</th></>}<th>Last stock IN</th></tr></thead>
                 <tbody>
                   {list.map((v) => { const r = prodRow(v); return (
                     <tr key={v.id} className={'click' + (openId === v.id ? ' sel' : '')} tabIndex={0}
                       onClick={() => { setOpenId(v.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                       onKeyDown={(e) => e.key === 'Enter' && setOpenId(v.id)}>
-                      <td data-l="Vendor"><b>{v.name}</b>{v.gstin && <div className="note">GST {v.gstin}</div>}</td>
-                      <td data-l="Contact">{v.contact_person}{v.phone && <div className="note">{v.phone}</div>}</td>
+                      <td data-l="Vendor"><b>{v.name}</b>{v.note && <div className="note">{v.note}</div>}</td>
                       <td data-l="Categories">{v.categories}</td>
                       <td data-l="Products" className="num">{fmt(v.product_count)}</td>
                       <td data-l="Stock IN" className="num">{fmt(v.entries)}</td>
@@ -136,10 +135,7 @@ function Details({ v, products, isAdmin, onClose, say }) {
     if (!edit.name.trim()) return say('Vendor name can’t be empty.', true);
     setBusy(true);
     const t = (x) => x.trim() || null;
-    const { error } = await supabase.from('vendors').update({
-      name: edit.name.trim(), contact_person: t(edit.contact_person), phone: t(edit.phone), email: t(edit.email),
-      gstin: t(edit.gstin)?.toUpperCase() || null, address: t(edit.address), note: t(edit.note),
-    }).eq('id', v.id);
+    const { error } = await supabase.from('vendors').update({ name: edit.name.trim(), note: t(edit.note) }).eq('id', v.id);
     setBusy(false);
     if (error) return say(error.code === '23505' ? 'Another vendor already has that name.' : 'Could not update: ' + error.message, true);
     say('Vendor details updated');
@@ -148,7 +144,7 @@ function Details({ v, products, isAdmin, onClose, say }) {
 
   function exportCsv() {
     downloadCsv(`vendor-${v.name.replace(/[^\w]+/g, '-')}.csv`, [
-      ['Vendor', v.name], ['Contact person', v.contact_person || ''], ['Phone', v.phone || ''], ['Email', v.email || ''], ['GSTIN', v.gstin || ''], ['Address', v.address || ''], [],
+      ['Vendor', v.name], ['Note', v.note || ''], [],
       ['PRODUCTS'],
       ['Item', 'Barcode', 'Category', 'Unit', 'Stock IN entries', 'Qty supplied', 'Value', 'Last rate', 'Last stock IN'],
       ...prods.map((p) => [p.name, p.code, p.category, p.unit, p.entries, p.qty, p.value, p.last_rate, when(p.last_in_at)]),
@@ -174,11 +170,6 @@ function Details({ v, products, isAdmin, onClose, say }) {
         <form onSubmit={save} noValidate>
           <div className="grid">
             <div className="f full"><label htmlFor="v_name">Vendor name</label><input id="v_name" value={edit.name} onChange={set('name')} /></div>
-            <div className="f"><label htmlFor="v_cp">Contact person</label><input id="v_cp" value={edit.contact_person} onChange={set('contact_person')} /></div>
-            <div className="f"><label htmlFor="v_ph">Phone</label><input id="v_ph" type="tel" inputMode="tel" value={edit.phone} onChange={set('phone')} /></div>
-            <div className="f"><label htmlFor="v_em">Email</label><input id="v_em" type="email" value={edit.email} onChange={set('email')} /></div>
-            <div className="f"><label htmlFor="v_gst">GSTIN</label><input id="v_gst" value={edit.gstin} onChange={set('gstin')} /></div>
-            <div className="f full"><label htmlFor="v_ad">Address</label><input id="v_ad" value={edit.address} onChange={set('address')} /></div>
             <div className="f full"><label htmlFor="v_nt">Note</label><input id="v_nt" value={edit.note} onChange={set('note')} /></div>
           </div>
           <div className="acts">
@@ -189,11 +180,6 @@ function Details({ v, products, isAdmin, onClose, say }) {
       ) : (
         <>
           <dl className="facts">
-            <div><dt>Contact person</dt><dd className="txt">{v.contact_person || '—'}</dd></div>
-            <div><dt>Phone</dt><dd className="txt">{v.phone ? <a href={'tel:' + v.phone}>{v.phone}</a> : '—'}</dd></div>
-            <div><dt>Email</dt><dd className="txt">{v.email ? <a href={'mailto:' + v.email}>{v.email}</a> : '—'}</dd></div>
-            <div><dt>GSTIN</dt><dd className="txt">{v.gstin || '—'}</dd></div>
-            <div><dt>Address</dt><dd className="txt">{v.address || '—'}</dd></div>
             <div><dt>Categories</dt><dd className="txt">{v.categories || '—'}</dd></div>
             <div><dt>Products</dt><dd>{fmt(v.product_count)}</dd></div>
             <div><dt>Stock IN entries</dt><dd>{fmt(v.entries)}</dd></div>
@@ -203,7 +189,7 @@ function Details({ v, products, isAdmin, onClose, say }) {
           </dl>
           {v.note && <p className="note">Note: {v.note}</p>}
           <div className="acts">
-            {isAdmin && <button type="button" className="primary" onClick={() => setEdit({ name: v.name, contact_person: v.contact_person || '', phone: v.phone || '', email: v.email || '', gstin: v.gstin || '', address: v.address || '', note: v.note || '' })}>Edit details</button>}
+            {isAdmin && <button type="button" className="primary" onClick={() => setEdit({ name: v.name, note: v.note || '' })}>Edit details</button>}
             <button type="button" onClick={exportCsv} disabled={!ins}>Download details (CSV)</button>
           </div>
         </>

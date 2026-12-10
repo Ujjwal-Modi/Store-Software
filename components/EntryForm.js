@@ -51,7 +51,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   const suppliedHere = new Set(vendorProducts.filter((v) => v.code === code).map((v) => v.vendor_id));
   const vendorOptions = [...vendors].sort((a, b) => (suppliedHere.has(b.id) - suppliedHere.has(a.id)) || a.name.localeCompare(b.name))
     .map((v) => ({ key: v.id, label: v.name, group: suppliedHere.size ? (suppliedHere.has(v.id) ? 'Supplied this product' : 'Other vendors') : undefined,
-      sub: [v.phone, v.gstin && 'GST ' + v.gstin, `${fmt(v.product_count)} product${Number(v.product_count) === 1 ? '' : 's'}`].filter(Boolean).join(' · '), search: v.contact_person || '' }));
+      sub: `${fmt(v.product_count)} product${Number(v.product_count) === 1 ? '' : 's'} · ${fmt(v.entries)} stock IN entries` }));
   const normName = (t) => t.trim().replace(/\s+/g, ' ');
   const vendorMatch = vendors.find((v) => v.name.toLowerCase() === normName(f.party).toLowerCase()) || null;
 
@@ -212,7 +212,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
               <div className="f"><label htmlFor="e_party">Vendor name</label>
                 <Combo id="e_party" free options={vendorOptions} text={f.party} onText={(t) => setF((p) => ({ ...p, party: t }))} placeholder="Type to search vendors" />
                 {f.party.trim() && (vendorMatch
-                  ? <div className="note">{vendorMatch.phone ? vendorMatch.phone + ' · ' : ''}{fmt(vendorMatch.entries)} stock IN entries so far</div>
+                  ? <div className="note">{fmt(vendorMatch.entries)} stock IN entries so far</div>
                   : <div className="note"><span className="newtag">New vendor</span> will be added to the vendor register</div>)}
               </div>
             )}

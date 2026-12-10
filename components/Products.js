@@ -6,12 +6,13 @@ import { CATEGORIES, UNITS, fmt, rs, when, downloadCsv } from '@/lib/format';
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all' }) {
+export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId }) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState(initialShow);
   const [cat, setCat] = useState('');
   const [rack, setRack] = useState('');
-  const [open, setOpen] = useState(null); // barcode of product whose details are open
+  const open = openId; // barcode of product whose details are open (kept by the parent so Back works)
+  const setOpen = setOpenId;
 
   const ql = q.trim().toLowerCase();
   const list = stock.filter((i) => {
