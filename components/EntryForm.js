@@ -293,7 +293,6 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
             <label className="chk" htmlFor="e_crit">
               <input id="e_crit" type="checkbox" checked={f.critical} onChange={(e) => setF((p) => ({ ...p, critical: e.target.checked }))} />
               <span>Critical product</span>
-              <small>Shown on the Dashboard under Critical products</small>
             </label>
           </div>
         )}

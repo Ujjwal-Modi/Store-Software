@@ -127,6 +127,8 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
     const { error } = await supabase.from('items').update({
       name: edit.name.trim(), category: edit.category || null, unit: edit.unit,
       rack_no: edit.rack_no.trim().toUpperCase() || null, min_stock: Number(edit.min_stock) || 0,
+      // Only sent once update 8 has added the critical column
+      ...('critical' in item ? { critical: !!edit.critical } : {}),
     }).eq('code', item.code);
     setBusy(false);
     if (error) return say('Could not update: ' + error.message, true);
@@ -164,6 +166,14 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
               <select id="d_unit" value={edit.unit} onChange={set('unit')}>{[...new Set([edit.unit, ...UNITS])].map((u) => <option key={u}>{u}</option>)}</select></div>
             <div className="f"><label htmlFor="d_rack">Rack number</label><input id="d_rack" value={edit.rack_no} onChange={set('rack_no')} /></div>
             <div className="f"><label htmlFor="d_min">Low-stock alert at</label><input id="d_min" type="number" min="0" value={edit.min_stock} onChange={set('min_stock')} /></div>
+            {'critical' in item && (
+              <div className="f full">
+                <label className="chk" htmlFor="d_crit">
+                  <input id="d_crit" type="checkbox" checked={!!edit.critical} onChange={(e) => setEdit((p) => ({ ...p, critical: e.target.checked }))} />
+                  <span>Critical product</span>
+                </label>
+              </div>
+            )}
           </div>
           <div className="acts">
             <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
@@ -186,7 +196,7 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
           <div className="acts">
             <button type="button" className="primary in-btn" onClick={() => onEntry(item.code, 'in')}>▼ Stock IN</button>
             <button type="button" className="primary out-btn" onClick={() => onEntry(item.code, 'out')} disabled={Number(item.balance) <= 0}>▲ Stock OUT</button>
-            {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '' })}>Edit details</button>}
+            {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '', critical: !!item.critical })}>Edit details</button>}
             <button type="button" onClick={exportHistory} disabled={!hist?.length}>Download history</button>
           </div>
         </>

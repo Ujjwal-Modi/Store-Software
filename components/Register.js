@@ -428,7 +428,6 @@ export default function Register({ session }) {
                     </>
                   ) : (
                     <>
-                      <span>Gate pass: tick the stock OUT entries going out together.</span>
                       <button type="button" className="sm" onClick={selectTodayOuts}>Select today&apos;s OUT entries</button>
                     </>
                   )}
