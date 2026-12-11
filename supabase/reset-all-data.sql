@@ -1,6 +1,6 @@
 -- =====================================================================
 -- RESET: delete ALL stock data, keep users and logins.
---   Deletes: products, stock IN/OUT entries, indents, gate passes, vendors.
+--   Deletes: products, stock IN/OUT entries, indents, gate passes, vendors, people.
 --   Keeps:   users (logins, names, admin/staff roles).
 --   Numbering starts again from IND-00001 and GP-00001.
 -- THIS CANNOT BE UNDONE. Download the CSVs first if you may need the old data.
@@ -13,7 +13,8 @@ truncate table
   public.movements,
   public.indents,
   public.items,
-  public.vendors
+  public.vendors,
+  public.people
 restart identity;
 
 -- Opening stock entry switched back ON (update 9), so the counting can start again
@@ -28,4 +29,5 @@ select
   (select count(*) from public.indents)     as indents,
   (select count(*) from public.gate_passes) as gate_passes,
   (select count(*) from public.vendors)     as vendors,
+  (select count(*) from public.people)      as people,
   (select count(*) from public.profiles)    as users;

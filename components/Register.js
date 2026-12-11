@@ -14,6 +14,7 @@ import Dashboard from './Dashboard';
 import Indents from './Indents';
 import GatePasses from './GatePasses';
 import Vendors from './Vendors';
+import People from './People';
 
 const MOVE_FIELDS = 'id, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
 const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
@@ -21,7 +22,7 @@ const MOVE_FIELDS9 = MOVE_FIELDS6 + ', is_opening';
 const OLD_FIELDS = 'id, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
 
 // Gate pass a movement is on (the link comes back as an object or a one-item list)
-const START = { view: 'dash', gp: null, vendor: null, prod: null, prodShow: 'all' };
+const START = { view: 'dash', gp: null, vendor: null, person: null, prod: null, prodShow: 'all' };
 
 const gpOf = (m) => {
   const g = Array.isArray(m.gate_pass_items) ? m.gate_pass_items[0] : m.gate_pass_items;
@@ -33,7 +34,7 @@ export default function Register({ session }) {
   // Screen + open details live in one place and in the browser history, so Back goes to the previous screen
   const [nav, setNav] = useState(START);
   const navRef = useRef(START);
-  const view = nav.view; // dash | scan | indent | products | gatepass | vendors | users
+  const view = nav.view; // dash | scan | indent | products | gatepass | vendors | people | users
   const [gatePasses, setGatePasses] = useState([]);
   const [gpLines, setGpLines] = useState([]);
   const [gpLoaded, setGpLoaded] = useState(false);
@@ -43,6 +44,9 @@ export default function Register({ session }) {
   const [vendorProducts, setVendorProducts] = useState([]);
   const [vendorReady, setVendorReady] = useState(null); // null = not loaded yet
   const [vLoaded, setVLoaded] = useState(false);
+  const [people, setPeople] = useState([]);
+  const [peopleReady, setPeopleReady] = useState(null); // null = not loaded yet
+  const [pLoaded, setPLoaded] = useState(false);
   const [logLevel, setLogLevel] = useState(9); // which database update the movement log could load with
   const [indentsOk, setIndentsOk] = useState(true);
   const [settingsOk, setSettingsOk] = useState(true);
@@ -83,9 +87,9 @@ export default function Register({ session }) {
   // ---- Loading data ----
   // The data is loaded in parts. When something changes, only the parts it affects load again,
   // and gate pass / vendor figures load only while a screen that shows them is open.
-  const ALL = ['stock', 'log', 'indents', 'settings', 'gp', 'vendors'];
+  const ALL = ['stock', 'log', 'indents', 'settings', 'gp', 'vendors', 'people'];
   const stale = useRef(new Set(ALL));      // parts that need loading
-  const need = useRef({ gp: false, vendors: false });
+  const need = useRef({ gp: false, vendors: false, people: false });
   const loaders = useRef({});
   const running = useRef(false);
   const again = useRef(false);
@@ -162,6 +166,13 @@ export default function Register({ session }) {
       setVLoaded(true);
       return true;
     },
+    async people() {
+      const ps = await fetchAll(() => supabase.from('people_summary').select('*').order('name').order('id'));
+      setPeopleReady(!ps.error);
+      setPeople(ps.error ? [] : ps.data);
+      setPLoaded(true);
+      return true;
+    },
   };
 
   // Load every part that is out of date and needed now; one load at a time, so screens never jump back
@@ -171,7 +182,7 @@ export default function Register({ session }) {
     try {
       do {
         again.current = false;
-        const parts = [...stale.current].filter((k) => (k === 'gp' || k === 'vendors' ? need.current[k] : true));
+        const parts = [...stale.current].filter((k) => (k in need.current ? need.current[k] : true));
         parts.forEach((k) => stale.current.delete(k));
         if (!parts.length) break;
         const ok = await Promise.all(parts.map((k) => loaders.current[k]()));
@@ -201,10 +212,11 @@ export default function Register({ session }) {
   // Gate pass / vendor figures: load when a screen that uses them opens (if they changed meanwhile)
   const gpNeeded = view === 'gatepass' || (view === 'scan' && !!current);
   const vNeeded = view === 'vendors' || (view === 'scan' && !!current);
-  need.current = { gp: gpNeeded, vendors: vNeeded };
+  const pNeeded = view === 'people' || (view === 'scan' && !!current);
+  need.current = { gp: gpNeeded, vendors: vNeeded, people: pNeeded };
   useEffect(() => {
-    if ((gpNeeded && stale.current.has('gp')) || (vNeeded && stale.current.has('vendors'))) markStale([], 0);
-  }, [gpNeeded, vNeeded, markStale]);
+    if ((gpNeeded && stale.current.has('gp')) || (vNeeded && stale.current.has('vendors')) || (pNeeded && stale.current.has('people'))) markStale([], 0);
+  }, [gpNeeded, vNeeded, pNeeded, markStale]);
 
   useEffect(() => {
     markStale(ALL, 0);
@@ -213,7 +225,7 @@ export default function Register({ session }) {
     const onMove = (p) => {
       clearTimeout(expect.current);
       const n = p.new || {};
-      const parts = ['stock', 'log'];
+      const parts = ['stock', 'log', 'people'];
       if (p.eventType === 'DELETE') parts.push('indents', 'gp', 'vendors');
       else {
         if (n.gate_pass_id) parts.push('gp');
@@ -230,6 +242,7 @@ export default function Register({ session }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_pass_items' }, changed(['gp', 'log']))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_passes' }, changed(['gp', 'log']))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, changed(['vendors']))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'people' }, changed(['people', 'log']))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, changed(['settings']))
       .subscribe((status) => {
         live.current = status === 'SUBSCRIBED';
@@ -288,7 +301,7 @@ export default function Register({ session }) {
     window.history.replaceState({ app: 1, ...navRef.current }, '');
     const onPop = (e) => {
       const st = e.state?.app ? e.state : START;
-      const next = { view: st.view || 'dash', gp: st.gp ?? null, vendor: st.vendor ?? null, prod: st.prod ?? null, prodShow: st.prodShow || 'all' };
+      const next = { view: st.view || 'dash', gp: st.gp ?? null, vendor: st.vendor ?? null, person: st.person ?? null, prod: st.prod ?? null, prodShow: st.prodShow || 'all' };
       navRef.current = next;
       setNav(next);
       setCurrent(null);
@@ -304,7 +317,7 @@ export default function Register({ session }) {
   const racks = useMemo(() => uniq([...stock.map((i) => i.rack_no), ...moves.map((m) => m.rack_no)]), [stock, moves]);
   const pendingIndents = useMemo(() => indents.filter((i) => i.status === 'pending').sort((a, b) => a.id - b.id), [indents]);
   const myName = profile?.full_name || session.user.email;
-  const designations = useMemo(() => uniq(moves.map((m) => m.designation)), [moves]);
+  const designations = useMemo(() => uniq([...people.map((p) => p.designation), ...moves.map((m) => m.designation)]), [people, moves]);
   const gpNo = useMemo(() => ({ ...gpNoLog, ...Object.fromEntries(gatePasses.map((g) => [g.id, g.gp_no])) }), [gpNoLog, gatePasses]);
 
   function openGatePass(id) {
@@ -357,7 +370,7 @@ export default function Register({ session }) {
     setArmed(null);
     const { error } = await supabase.from('movements').delete().eq('id', id);
     if (error) say('Could not remove that entry: ' + error.message, true);
-    else { say('Entry removed. Stock recalculated.'); afterChange(['stock', 'log', 'indents', 'gp', 'vendors']); }
+    else { say('Entry removed. Stock recalculated.'); afterChange(['stock', 'log', 'indents', 'gp', 'vendors', 'people']); }
   }
 
   // Entry's own rack, or the item's current rack for older entries saved without one
@@ -440,6 +453,7 @@ export default function Register({ session }) {
           {tab('products', 'All products')}
           {tab('gatepass', 'Gate passes')}
           {tab('vendors', 'Vendors')}
+          {tab('people', 'People')}
           {isAdmin && tab('users', 'Manage users')}
         </div>
       </nav>
@@ -465,6 +479,12 @@ export default function Register({ session }) {
       {loaded && critReady && !openReady && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for opening stock: run <code>supabase/update-9-opening-stock.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
+      {loaded && openReady && peopleReady === false && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for the people register: run <code>supabase/update-12-people.sql</code> in Supabase → SQL Editor, then reload this page.</div>
         </div>
       )}
 
@@ -519,7 +539,7 @@ export default function Register({ session }) {
                   mode={mode}
                   item={byCode[current]}
                   userId={userId}
-                  onSaved={(msg) => { say(msg); closeEntry(); afterChange(['stock', 'log', 'indents', 'gp', 'vendors']); }}
+                  onSaved={(msg) => { say(msg); closeEntry(); afterChange(['stock', 'log', 'indents', 'gp', 'vendors', 'people']); }}
                   onCancel={closeEntry}
                   onSwitchIn={() => setMode('in')}
                   designations={designations}
@@ -532,6 +552,8 @@ export default function Register({ session }) {
                   vendorProducts={vendorProducts}
                   critReady={critReady}
                   openReady={openReady}
+                  people={people}
+                  peopleReady={peopleReady === true}
                 />
               </div>
             </section>
@@ -621,6 +643,11 @@ export default function Register({ session }) {
       {view === 'vendors' && (
         <Vendors vendors={vendors} vendorProducts={vendorProducts} stock={stock} loaded={vLoaded} ready={vendorReady !== false}
           isAdmin={isAdmin} openId={vendorOpen} setOpenId={(id) => (id == null ? closeDetail('vendor') : go({ vendor: id }, 'vendor'))} say={say} />
+      )}
+      {view === 'people' && (
+        <People people={people} loaded={pLoaded} ready={peopleReady !== false} isAdmin={isAdmin}
+          openId={nav.person} setOpenId={(id) => (id == null ? closeDetail('person') : go({ person: id }, 'person'))}
+          onGatePass={openGatePass} say={say} />
       )}
       {view === 'users' && isAdmin && (
         <>

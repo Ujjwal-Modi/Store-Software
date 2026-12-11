@@ -41,6 +41,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before the speed update?** Also run `supabase/update-11-speed.sql` once in the SQL Editor (after update 10), at a time when nobody is saving an entry. It makes saving and loading faster without touching existing data.
 
+> **Set up before the People register was added?** Also run `supabase/update-12-people.sql` once in the SQL Editor (after update 11), at a time when nobody is saving an entry. It creates the people register and links your old Stock OUT entries (and goods received back on gate passes) to people using the "Issued to" names already typed.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -173,7 +175,8 @@ The item now appears under **All products**.
 | See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
 | Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, cost per unit → **Save opening stock**. **Vendor name** and **Invoice / GRN no.** are optional (a new vendor name is added to the vendor register). Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent or gate pass needed. It counts in the balance and stock value, but not in the daily Stock IN figures. **All products** → filter **Opening stock entered** shows what is done. A wrong count: admin clicks **Remove** in the movement log, then enter it again. |
 | Switch opening stock off / on | Admin: **Manage users** → **Opening stock entry** → **Switch OFF**. The option disappears for everyone; entries already made stay. Switch it back **ON** any time, e.g. for a newly found rack. |
-| Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |
+| Goods issued | **Stock OUT** → scan → quantity → **Issued to**: type and pick the person from the list (their designation fills in) → **plant name** (list), **place** → Save. Issued to and designation are compulsory. A name not in the list is added to **People** with the designation typed. Changing the designation of a picked person updates it in People; correcting the picked person's name renames them everywhere (or click **Add as a new person instead**). |
+| See people | **People** → search by name → filter by **designation** → click a person to see their details, a chart of stock issued and stock returned by date, and their full stock OUT / returned log. Admins can click **Edit details** to change the name, designation or note. |
 | Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
 | Wrong indent | Admin clicks **Cancel** on a pending indent. |
 | Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock, category or rack → click a product for its details and history |
@@ -226,6 +229,7 @@ components/Dashboard.js          home page: values, low stock, most moving stock
 components/BarChart.js           bar chart by date
 components/Combo.js              one search box with a drop-down list (gate pass, indent, vendor, product filter)
 components/Vendors.js            Vendor register: list, filters, vendor details, products, stock IN
+components/People.js             People register: list, designation filter, person details, charts, log
 components/GatePasses.js         Gate passes list and details (items out, stock IN against each gate pass)
 components/Indents.js            create indents, pending / completed / error lists, requirement file
 lib/pdf.js                       Requirement file and Gate pass PDFs
@@ -246,5 +250,6 @@ supabase/update-8-critical.sql           run once to add Critical products
 supabase/update-9-opening-stock.sql      run once to add Opening stock and its on/off switch
 supabase/update-10-opening-vendor.sql    run once to add vendor and invoice / GRN no. on opening stock
 supabase/update-11-speed.sql             run once to make saving and loading faster
+supabase/update-12-people.sql            run once to add the People register
 .env.example                     list of the 3 keys
 ```

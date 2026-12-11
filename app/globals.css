@@ -343,6 +343,8 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--red); cu
 .drop li.chosen b::after { content: ' ✓'; color: var(--good); }
 .vfilters { grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr); }
 @media (max-width: 800px) { .vfilters { grid-template-columns: 1fr; } }
+.pfilters { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (max-width: 800px) { .pfilters { grid-template-columns: 1fr; } }
 .facts dd.txt { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 
 /* Scan box: Enter button (works with phone keypads that don't send Enter) */

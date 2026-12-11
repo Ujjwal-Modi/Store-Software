@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false }) {
   // Opening stock: stock already in the store, saved as a Stock IN marked "opening" (no indent, gate pass or vendor)
   const isOpen = mode === 'opening';
   const isIn = mode === 'in' || isOpen;
@@ -18,6 +18,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     cost: item?.last_cost != null ? String(item.last_cost) : '', indent: '',
     against: preset?.gp ? 'gp' : '', gp: preset?.gp ? String(preset.gp) : '',
     critical: !!item?.critical,
+    personId: '', asNew: false, // Stock OUT: person picked from the people register
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,6 +67,35 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       sub: `${fmt(v.product_count)} product${Number(v.product_count) === 1 ? '' : 's'} · ${fmt(v.entries)} stock IN entries` }));
   const normName = (t) => t.trim().replace(/\s+/g, ' ');
   const vendorMatch = vendors.find((v) => v.name.toLowerCase() === normName(f.party).toLowerCase()) || null;
+
+  // Stock OUT: "Issued to" comes from the people register
+  const usePeople = peopleReady && mode === 'out';
+  const partyN = normName(f.party);
+  const desigN = normName(f.designation);
+  const findPerson = (t) => { const x = normName(t).toLowerCase(); return x ? people.find((p) => p.name.toLowerCase() === x) || null : null; };
+  const picked = usePeople && f.personId ? people.find((p) => String(p.id) === f.personId) || null : null;
+  const personMatch = usePeople ? findPerson(f.party) : null;
+  const renaming = !!picked && !personMatch && !!partyN && !f.asNew; // the picked person's name was corrected
+  const person = personMatch || (renaming ? picked : null);
+  const newPerson = usePeople && !!partyN && !person;
+  const desigChange = !!person && !!desigN && desigN !== (person.designation || '');
+  const personOptions = usePeople ? [...people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({
+    key: p.id, label: p.name, search: p.designation || '',
+    sub: `${p.designation || 'No designation'} · ${fmt(p.out_entries)} stock OUT entr${Number(p.out_entries) === 1 ? 'y' : 'ies'}`,
+  })) : [];
+
+  function partyText(t) {
+    setF((p) => {
+      if (!t.trim()) return { ...p, party: t, personId: '', asNew: false }; // box cleared: start fresh
+      const m = findPerson(t);
+      if (m && String(m.id) !== p.personId) return { ...p, party: t, personId: String(m.id), asNew: false, designation: m.designation || p.designation };
+      return { ...p, party: t };
+    });
+  }
+  function pickPerson(o) {
+    const m = people.find((x) => String(x.id) === String(o.key));
+    if (m) setF((p) => ({ ...p, party: m.name, personId: String(m.id), asNew: false, designation: m.designation || p.designation }));
+  }
 
   function pickAgainst(v) {
     setF((p) => ({ ...p, against: v, indent: v === 'gp' ? '' : p.indent, gp: v === 'indent' ? '' : p.gp }));
@@ -152,6 +182,8 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (useGp && !gpSel) return setErr(gpOpen.length ? 'Choose the gate pass.' : 'No open gate pass has this product on it. Choose "Indent" instead.');
     if (useGp && qty > gpSel.left) return setErr(`Gate pass ${gpSel.gp_no}: only ${fmt(gpSel.left)} ${item.unit} can come back (${fmt(gpSel.line.out_qty)} went out, ${fmt(gpSel.line.in_qty)} already received).`);
     if (useIndent && wrongIndent) return setErr(`Indent ${ind.indent_no} is for ${ind.product_name}, not this barcode. Choose another indent or "No indent".`);
+    if (usePeople && !partyN) return setErr('Enter or pick the person the stock is issued to.');
+    if (usePeople && !desigN) return setErr(`Enter the designation of ${partyN}.`);
     if (!isIn && !f.plant) return setErr('Choose the plant name.');
 
     setBusy(true);
@@ -171,6 +203,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       ...(isOpen ? { is_opening: true } : {}),
       party: (isIn && !useGp && vendorMatch ? vendorMatch.name : normName(f.party)) || null,
       designation: isIn ? null : f.designation.trim() || null,
+      ...(usePeople ? { person_id: renaming ? picked.id : null } : {}), // the database finds or adds the person by name
       plant: isIn ? null : f.plant || null,
       place: isIn ? null : f.place.trim() || null,
       cost: isIn && !useGp ? cost : null, // OUT and gate pass returns are valued at the last cost by the database
@@ -201,6 +234,11 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     } else if (useIndent && ind) {
       const left = Number(ind.pending_qty) - qty;
       tail = left === 0 ? ` · Indent ${ind.indent_no} completed` : left > 0 ? ` · Indent ${ind.indent_no}: ${fmt(left)} still pending` : ` · Indent ${ind.indent_no} moved to Error (${fmt(-left)} extra)`;
+    }
+    if (usePeople) {
+      if (newPerson) tail += ` · ${partyN} added to People`;
+      else if (renaming) tail += ` · ${picked.name} renamed to ${partyN}`;
+      if (desigChange) tail += ` · Designation updated to ${desigN}`;
     }
     onSaved(`Saved: ${isOpen ? 'Opening stock' : isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}${tail}${critMsg}`);
   }
@@ -320,10 +358,31 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           </>
         ) : (
           <>
-            <div className="f"><label htmlFor="e_party">Issued to (person name)</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
-            <div className="f"><label htmlFor="e_desig">Designation</label>
+            {usePeople ? (
+              <div className="f"><label htmlFor="e_party">Issued to (person name) <i>*</i></label>
+                <Combo id="e_party" free options={personOptions} text={f.party} onText={partyText} onPick={pickPerson} placeholder="Type to search people" />
+                {person && !renaming && <div className="note">{person.designation || 'No designation yet'} · {fmt(person.out_entries)} stock OUT entries so far</div>}
+                {renaming && (
+                  <div className="note warn">
+                    <b>{picked.name}</b> will be renamed to <b>{partyN}</b> everywhere.{' '}
+                    <button type="button" className="linkbtn" onClick={() => setF((p) => ({ ...p, asNew: true }))}>Add as a new person instead</button>
+                  </div>
+                )}
+                {newPerson && (
+                  <div className="note">
+                    <span className="newtag">New person</span> will be added to People with this designation
+                    {f.asNew && picked && <>{' · '}<button type="button" className="linkbtn" onClick={() => setF((p) => ({ ...p, asNew: false }))}>Rename {picked.name} instead</button></>}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="f"><label htmlFor="e_party">Issued to (person name)</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
+            )}
+            <div className="f"><label htmlFor="e_desig">Designation{usePeople && <i> *</i>}</label>
               <input id="e_desig" list="dl_desig" placeholder="e.g. Fitter, Supervisor" value={f.designation} onChange={set('designation')} />
-              <datalist id="dl_desig">{designations.map((d) => <option key={d} value={d} />)}</datalist></div>
+              <datalist id="dl_desig">{designations.map((d) => <option key={d} value={d} />)}</datalist>
+              {desigChange && <div className="note warn">{person.name}&apos;s designation will change from {person.designation || 'none'} to <b>{desigN}</b>.</div>}
+            </div>
             <div className="f"><label htmlFor="e_plant">Plant name <i>*</i></label>
               <select id="e_plant" value={f.plant} onChange={set('plant')}>
                 <option value="">Choose…</option>
