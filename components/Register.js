@@ -399,12 +399,6 @@ export default function Register({ session }) {
                 <button type="button" className="cambtn" onClick={() => setCamera((c) => !c)}>📷 {camera ? 'Close camera' : 'Scan with camera'}</button>
               </div>
               {camera && <CameraScanner onResult={onCamResult} onClose={closeCam} />}
-              {mode === 'opening' && openOn && (
-                <div className="openbar">
-                  <span>Opening stock: scan each product already in the store and enter the quantity counted. <b>{fmt(openDone)} of {fmt(stock.length)}</b> registered products done.</span>
-                  {isAdmin && <button type="button" className="sm" disabled={openBusy} onClick={() => setOpening(false)}>Switch off opening stock</button>}
-                </div>
-              )}
             </div>
           </section>
 
