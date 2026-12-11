@@ -37,7 +37,7 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before the Vendor register was added?** Also run `supabase/update-7-vendors.sql` once in the SQL Editor (after update 6). It creates the vendor register and links your old Stock IN entries to vendors using the supplier names already typed.
 
-> **Set up before Opening stock was added?** Also run `supabase/update-9-opening-stock.sql` once in the SQL Editor (after update 8). It adds opening stock entry and the admin on/off switch without touching existing data.
+> **Set up before Opening stock was added?** Also run `supabase/update-9-opening-stock.sql` and then `supabase/update-10-opening-vendor.sql` once each in the SQL Editor (after update 8). They add opening stock entry (with vendor and invoice / GRN no.) and the admin on/off switch without touching existing data.
 
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
@@ -169,7 +169,7 @@ The item now appears under **All products**.
 | Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → type in the gate pass box and pick from the list → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
 | See vendors | **Vendors** → search by name → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to rename a vendor or add a note. |
 | See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
-| Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, cost per unit → **Save opening stock**. Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent, gate pass or vendor needed. It counts in the balance and stock value, but not in the daily Stock IN figures or vendor reports. **All products** → filter **Opening stock not entered** shows what is still to count. A wrong count: admin clicks **Remove** in the movement log, then enter it again. |
+| Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, cost per unit → **Save opening stock**. **Vendor name** and **Invoice / GRN no.** are optional (a new vendor name is added to the vendor register). Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent or gate pass needed. It counts in the balance and stock value, but not in the daily Stock IN figures. **All products** → filter **Opening stock entered** shows what is done. A wrong count: admin clicks **Remove** in the movement log, then enter it again. |
 | Switch opening stock off / on | Admin: **Manage users** → **Opening stock entry** → **Switch OFF** (or **Switch off opening stock** on the Stock entry screen). The option disappears for everyone; entries already made stay. Switch it back **ON** any time, e.g. for a newly found rack. |
 | Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |
 | Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
@@ -241,5 +241,6 @@ supabase/update-6-gatepass-stock-in.sql  run once to add Stock IN against a gate
 supabase/update-7-vendors.sql            run once to add the Vendor register
 supabase/update-8-critical.sql           run once to add Critical products
 supabase/update-9-opening-stock.sql      run once to add Opening stock and its on/off switch
+supabase/update-10-opening-vendor.sql    run once to add vendor and invoice / GRN no. on opening stock
 .env.example                     list of the 3 keys
 ```

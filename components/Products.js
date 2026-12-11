@@ -24,7 +24,6 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
     if (show === 'low') return isLow(i);
     if (show === 'critical') return !!i.critical;
     if (show === 'critlow') return !!i.critical && isLow(i);
-    if (show === 'noopen') return i.opening_qty == null;
     if (show === 'open') return i.opening_qty != null;
     return true;
   });
@@ -54,7 +53,6 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
             <option value="low">Low stock</option>
             <option value="critical">Critical products</option>
             <option value="critlow">Critical and low stock</option>
-            {openReady && <option value="noopen">Opening stock not entered</option>}
             {openReady && <option value="open">Opening stock entered</option>}
           </select>
           <select aria-label="Category filter" value={cat} onChange={(e) => setCat(e.target.value)}>
@@ -66,10 +64,6 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
             {racks.map((r) => <option key={r} value={r}>Rack {r}</option>)}
           </select>
         </div>
-
-        {show === 'noopen' && loaded && (
-          <p className="note">{list.length ? `${fmt(list.length)} product${list.length === 1 ? '' : 's'} still need an opening stock count.` : 'Every registered product has its opening stock entered.'}{openOn && list.length ? ' Click a product, then Opening stock.' : ''}</p>
-        )}
 
         {current && <Details item={current} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} />}
 

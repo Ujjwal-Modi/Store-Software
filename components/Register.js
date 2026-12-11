@@ -402,7 +402,6 @@ export default function Register({ session }) {
               {mode === 'opening' && openOn && (
                 <div className="openbar">
                   <span>Opening stock: scan each product already in the store and enter the quantity counted. <b>{fmt(openDone)} of {fmt(stock.length)}</b> registered products done.</span>
-                  <button type="button" className="sm" onClick={() => go({ view: 'products', prodShow: 'noopen', prod: null })}>Show products still to count</button>
                   {isAdmin && <button type="button" className="sm" disabled={openBusy} onClick={() => setOpening(false)}>Switch off opening stock</button>}
                 </div>
               )}

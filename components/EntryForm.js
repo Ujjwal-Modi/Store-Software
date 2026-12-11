@@ -169,14 +169,14 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     const { error } = await supabase.from('movements').insert({
       code, type: isOpen ? 'in' : mode, qty,
       ...(isOpen ? { is_opening: true } : {}),
-      party: isOpen ? null : (isIn && !useGp && vendorMatch ? vendorMatch.name : normName(f.party)) || null,
+      party: (isIn && !useGp && vendorMatch ? vendorMatch.name : normName(f.party)) || null,
       designation: isIn ? null : f.designation.trim() || null,
       plant: isIn ? null : f.plant || null,
       place: isIn ? null : f.place.trim() || null,
       cost: isIn && !useGp ? cost : null, // OUT and gate pass returns are valued at the last cost by the database
       indent_id: useIndent && ind ? ind.id : null,
       ...(gpReady ? { gate_pass_id: useGp ? gpSel.id : null } : {}),
-      doc_no: isBuy ? f.doc_no.trim() || null : null,
+      doc_no: isIn ? f.doc_no.trim() || null : null,
       rack_no: isIn ? rack : item?.rack_no || null, // OUT keeps the item's rack quietly, for the rack filter
       note: f.note.trim() || null,
       created_by: userId,
@@ -210,7 +210,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   return (
     <form className="slip" onSubmit={save} noValidate>
       <div className="k">{isOpen ? 'Opening stock entry' : isIn ? 'Stock IN entry' : 'Stock OUT entry'}</div>
-      {isOpen && <p className="note">Enter the quantity counted on the rack today. One entry per product; no indent or vendor needed.</p>}
+      {isOpen && <p className="note">Enter the quantity counted on the rack today. One entry per product; no indent needed. Vendor and invoice / GRN no. are optional.</p>}
       {item ? (
         <>
           <h2>{item.name}{item.critical && <span className="crittag">Critical</span>}</h2>
@@ -247,11 +247,18 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
         {isIn ? (
           <>
             <div className="f"><label htmlFor="e_rack">Rack number <i>*</i></label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
-            {isOpen ? (
+            {isOpen ? (<>
+              <div className="f"><label htmlFor="e_party">Vendor name</label>
+                <Combo id="e_party" free options={vendorOptions} text={f.party} onText={(t) => setF((p) => ({ ...p, party: t }))} placeholder="Type to search vendors" />
+                {f.party.trim() && (vendorMatch
+                  ? <div className="note">{fmt(vendorMatch.entries)} stock IN entries so far</div>
+                  : <div className="note"><span className="newtag">New vendor</span> will be added to the vendor register</div>)}
+              </div>
+              <div className="f"><label htmlFor="e_doc">Invoice / GRN no.</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
               <div className="f"><label htmlFor="e_cost">Cost per unit (₹) <i>*</i></label>
                 <input id="e_cost" type="number" min="0" step="any" inputMode="decimal" placeholder={item?.last_cost != null ? 'Last: ' + rs(item.last_cost) : 'e.g. 125.50'} value={f.cost} onChange={set('cost')} />
                 {Number(f.qty) > 0 && Number(f.cost) > 0 && <div className="note">Value {rs(Number(f.qty) * Number(f.cost))}</div>}</div>
-            ) : (<>
+            </>) : (<>
             {useGp ? (
               <div className="f"><label htmlFor="e_party">Returned by</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
             ) : (
