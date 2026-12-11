@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { fetchAll } from '@/lib/fetchAll';
 import { fmt, rs, when, startOfToday, downloadCsv, typeLabel, typePill } from '@/lib/format';
 import { gatePassPdf } from '@/lib/pdf';
 import EntryForm from './EntryForm';
@@ -35,11 +36,17 @@ export default function Register({ session }) {
   const view = nav.view; // dash | scan | indent | products | gatepass | vendors | users
   const [gatePasses, setGatePasses] = useState([]);
   const [gpLines, setGpLines] = useState([]);
-  const [gpReady, setGpReady] = useState(false);
+  const [gpLoaded, setGpLoaded] = useState(false);
+  const [gpNoLog, setGpNoLog] = useState({}); // gate pass numbers for the entries in the log
   const gpOpen = nav.gp; // gate pass whose details are open
   const [vendors, setVendors] = useState([]);
   const [vendorProducts, setVendorProducts] = useState([]);
-  const [vendorReady, setVendorReady] = useState(false);
+  const [vendorReady, setVendorReady] = useState(null); // null = not loaded yet
+  const [vLoaded, setVLoaded] = useState(false);
+  const [logLevel, setLogLevel] = useState(9); // which database update the movement log could load with
+  const [indentsOk, setIndentsOk] = useState(true);
+  const [settingsOk, setSettingsOk] = useState(true);
+  const [todayOpOk, setTodayOpOk] = useState(true);
   const vendorOpen = nav.vendor;
   const [preset, setPreset] = useState(null); // { gp } when receiving back from a gate pass
   const [indents, setIndents] = useState([]);
@@ -49,10 +56,8 @@ export default function Register({ session }) {
   const [gpSel, setGpSel] = useState(() => new Set());
   const [gpNote, setGpNote] = useState('');
   const [gpBusy, setGpBusy] = useState(false);
-  const [needsUpdate, setNeedsUpdate] = useState(false);
   const [mode, setMode] = useState('in'); // in | out | opening
-  const [openOn, setOpenOn] = useState(false);   // opening stock entry switched on (admin switch)
-  const [openReady, setOpenReady] = useState(false); // update 9 run
+  const [openSwitch, setOpenSwitch] = useState(true); // opening stock entry switched on (admin switch)
   const [openBusy, setOpenBusy] = useState(false);
   const [stock, setStock] = useState([]);
   const [moves, setMoves] = useState([]);
@@ -66,7 +71,6 @@ export default function Register({ session }) {
   const [rf, setRf] = useState(''); // rack filter for the log
   const [armed, setArmed] = useState(null);
   const scanRef = useRef(null);
-  const timer = useRef(null);
   const toastTimer = useRef(null);
 
   // Short message that disappears by itself (errors stay a little longer)
@@ -76,70 +80,171 @@ export default function Register({ session }) {
     if (text) toastTimer.current = setTimeout(() => setToast(null), bad ? 8000 : 3500);
   }, []);
 
-  const load = useCallback(async () => {
-    let [s, m, t, ix, gs, gl, vs, vp, st] = await Promise.all([
-      supabase.from('stock_balance').select('*').order('name'),
-      supabase.from('movements').select(MOVE_FIELDS9).order('created_at', { ascending: false }).limit(300),
-      supabase.from('movements').select('type, qty, is_opening').gte('created_at', startOfToday().toISOString()),
-      supabase.from('indents').select('*, profiles(full_name)').order('id', { ascending: false }).limit(3000),
-      supabase.from('gate_pass_summary').select('*').order('id', { ascending: false }).limit(5000),
-      supabase.from('gate_pass_lines').select('*').limit(50000),
-      supabase.from('vendor_summary').select('*').order('name').limit(10000),
-      supabase.from('vendor_products').select('*').limit(50000),
-      supabase.from('app_settings').select('opening_stock_enabled').eq('id', 1).maybeSingle(),
-    ]);
-    // Update 9 not run yet: load without the opening stock mark
-    const opOk = !m.error && !t.error && !st.error;
-    if (m.error) m = await supabase.from('movements').select(MOVE_FIELDS6).order('created_at', { ascending: false }).limit(300);
-    if (t.error) t = await supabase.from('movements').select('type, qty').gte('created_at', startOfToday().toISOString());
-    // Update 6 not run yet: load the log without the gate pass link on stock IN
-    if (m.error) m = await supabase.from('movements').select(MOVE_FIELDS).order('created_at', { ascending: false }).limit(300);
-    // Database not updated yet: keep the old screens working and say what to run
-    const missing = ix.error || m.error;
-    if (missing) {
-      setNeedsUpdate(true);
-      if (m.error) m = await supabase.from('movements').select(OLD_FIELDS).order('created_at', { ascending: false }).limit(300);
-      ix = { data: [] };
-    } else setNeedsUpdate(false);
-    const err = s.error || m.error || t.error;
-    if (err) return say('Could not load data: ' + err.message, true);
-    setStock(s.data);
-    setMoves(m.data);
-    const opReady = opOk && (!s.data.length || 'opening_qty' in s.data[0]);
-    setOpenReady(opReady);
-    setOpenOn(opReady && st.data?.opening_stock_enabled !== false);
-    setIndents(ix.data);
-    const gpOk = !missing && !gs.error && !gl.error;
-    setGpReady(gpOk);
-    setGatePasses(gpOk ? gs.data : []);
-    setGpLines(gpOk ? gl.data : []);
-    const vOk = gpOk && !vs.error && !vp.error;
-    setVendorReady(vOk);
-    setVendors(vOk ? vs.data : []);
-    setVendorProducts(vOk ? vp.data : []);
-    setVersion((v) => v + 1);
-    const tt = { in: 0, out: 0, opening: 0 };
-    for (const r of t.data) tt[r.is_opening ? 'opening' : r.type] += Number(r.qty);
-    setToday(tt);
-    setLoaded(true);
-  }, [say]);
+  // ---- Loading data ----
+  // The data is loaded in parts. When something changes, only the parts it affects load again,
+  // and gate pass / vendor figures load only while a screen that shows them is open.
+  const ALL = ['stock', 'log', 'indents', 'settings', 'gp', 'vendors'];
+  const stale = useRef(new Set(ALL));      // parts that need loading
+  const need = useRef({ gp: false, vendors: false });
+  const loaders = useRef({});
+  const running = useRef(false);
+  const again = useRef(false);
+  const coreOk = useRef({ stock: false, log: false });
+  const live = useRef(false);              // live updates connected
+  const expect = useRef(null);             // safety refresh after your own save
+
+  loaders.current = {
+    async stock() {
+      const s = await fetchAll(() => supabase.from('stock_balance').select('*').order('name').order('code'));
+      if (s.error) { say('Could not load data: ' + s.error.message, true); return false; }
+      setStock(s.data);
+      return true;
+    },
+    async log() {
+      const recent = (fields) => supabase.from('movements').select(fields).order('created_at', { ascending: false }).limit(300);
+      const todays = (fields) => supabase.from('movements').select(fields).gte('created_at', startOfToday().toISOString()).order('id');
+      let level = 9;
+      let [m, t] = await Promise.all([recent(MOVE_FIELDS9), fetchAll(() => todays('type, qty, is_opening'))]);
+      setTodayOpOk(!t.error);
+      // Older database (update 9 / 6 not run yet): load without the newer columns
+      if (m.error) { level = 6; m = await recent(MOVE_FIELDS6); }
+      if (t.error) t = await fetchAll(() => todays('type, qty'));
+      if (m.error) { level = 4; m = await recent(MOVE_FIELDS); }
+      if (m.error) { level = 0; m = await recent(OLD_FIELDS); }
+      const err = m.error || t.error;
+      if (err) { say('Could not load data: ' + err.message, true); return false; }
+      // Gate pass numbers for "Back on gate pass" entries in the log
+      const ids = level >= 6 ? [...new Set(m.data.map((r) => r.gate_pass_id).filter(Boolean))] : [];
+      if (ids.length) {
+        const g = await supabase.from('gate_passes').select('id, gp_no').in('id', ids);
+        if (!g.error) setGpNoLog(Object.fromEntries(g.data.map((r) => [r.id, r.gp_no])));
+      }
+      setLogLevel(level);
+      setMoves(m.data);
+      const tt = { in: 0, out: 0, opening: 0 };
+      for (const r of t.data) tt[r.is_opening ? 'opening' : r.type] += Number(r.qty);
+      setToday(tt);
+      setVersion((v) => v + 1); // Dashboard figures follow stock entries
+      return true;
+    },
+    async indents() {
+      const ix = await fetchAll(() => supabase.from('indents').select('*, profiles(full_name)').order('id', { ascending: false }));
+      setIndentsOk(!ix.error);
+      setIndents(ix.error ? [] : ix.data);
+      return true;
+    },
+    async settings() {
+      const st = await supabase.from('app_settings').select('opening_stock_enabled').eq('id', 1).maybeSingle();
+      setSettingsOk(!st.error);
+      setOpenSwitch(st.data?.opening_stock_enabled !== false);
+      return true;
+    },
+    async gp() {
+      const [gs, gl] = await Promise.all([
+        fetchAll(() => supabase.from('gate_pass_summary').select('*').order('id', { ascending: false })),
+        fetchAll(() => supabase.from('gate_pass_lines').select('*').order('gate_pass_id').order('code')),
+      ]);
+      const ok = !gs.error && !gl.error;
+      setGatePasses(ok ? gs.data : []);
+      setGpLines(ok ? gl.data : []);
+      setGpLoaded(true);
+      return true;
+    },
+    async vendors() {
+      const [vs, vp] = await Promise.all([
+        fetchAll(() => supabase.from('vendor_summary').select('*').order('name').order('id')),
+        fetchAll(() => supabase.from('vendor_products').select('*').order('vendor_id').order('code')),
+      ]);
+      const ok = !vs.error && !vp.error;
+      setVendorReady(ok);
+      setVendors(ok ? vs.data : []);
+      setVendorProducts(ok ? vp.data : []);
+      setVLoaded(true);
+      return true;
+    },
+  };
+
+  // Load every part that is out of date and needed now; one load at a time, so screens never jump back
+  const refresh = useCallback(async () => {
+    if (running.current) { again.current = true; return; }
+    running.current = true;
+    try {
+      do {
+        again.current = false;
+        const parts = [...stale.current].filter((k) => (k === 'gp' || k === 'vendors' ? need.current[k] : true));
+        parts.forEach((k) => stale.current.delete(k));
+        if (!parts.length) break;
+        const ok = await Promise.all(parts.map((k) => loaders.current[k]()));
+        parts.forEach((k, i) => { if (k in coreOk.current && ok[i]) coreOk.current[k] = true; });
+        if (coreOk.current.stock && coreOk.current.log) setLoaded(true);
+      } while (again.current);
+    } finally {
+      running.current = false;
+    }
+  }, []);
+
+  const timerRef = useRef(null);
+  const markStale = useCallback((parts, delay = 250) => {
+    parts.forEach((k) => stale.current.add(k));
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(refresh, delay);
+  }, [refresh]);
+
+  // After your own save the live update refreshes the screen. If it doesn't arrive (connection
+  // dropped), refresh anyway.
+  const afterChange = useCallback((parts) => {
+    clearTimeout(expect.current);
+    if (!live.current) return markStale(parts, 0);
+    expect.current = setTimeout(() => markStale(parts, 0), 2500);
+  }, [markStale]);
+
+  // Gate pass / vendor figures: load when a screen that uses them opens (if they changed meanwhile)
+  const gpNeeded = view === 'gatepass' || (view === 'scan' && !!current);
+  const vNeeded = view === 'vendors' || (view === 'scan' && !!current);
+  need.current = { gp: gpNeeded, vendors: vNeeded };
+  useEffect(() => {
+    if ((gpNeeded && stale.current.has('gp')) || (vNeeded && stale.current.has('vendors'))) markStale([], 0);
+  }, [gpNeeded, vNeeded, markStale]);
 
   useEffect(() => {
-    load();
+    markStale(ALL, 0);
     supabase.from('profiles').select('full_name, role').eq('id', userId).single().then(({ data }) => setProfile(data));
-    const reload = () => { clearTimeout(timer.current); timer.current = setTimeout(load, 300); };
+    const changed = (parts) => () => { clearTimeout(expect.current); markStale(parts); };
+    const onMove = (p) => {
+      clearTimeout(expect.current);
+      const n = p.new || {};
+      const parts = ['stock', 'log'];
+      if (p.eventType === 'DELETE') parts.push('indents', 'gp', 'vendors');
+      else {
+        if (n.gate_pass_id) parts.push('gp');
+        if (n.type === 'in' && n.vendor_id) parts.push('vendors');
+      }
+      markStale(parts);
+    };
+    let first = true;
     const ch = supabase
       .channel('stock-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'movements' }, reload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, reload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'indents' }, reload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_pass_items' }, reload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_passes' }, reload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, reload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, reload)
-      .subscribe();
-    return () => { clearTimeout(timer.current); clearTimeout(toastTimer.current); supabase.removeChannel(ch); };
-  }, [load, userId]);
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'movements' }, onMove)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, changed(['stock']))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'indents' }, changed(['indents']))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_pass_items' }, changed(['gp', 'log']))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_passes' }, changed(['gp', 'log']))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, changed(['vendors']))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, changed(['settings']))
+      .subscribe((status) => {
+        live.current = status === 'SUBSCRIBED';
+        // Reconnected after a break: changes made meanwhile were missed, so load everything again
+        if (status === 'SUBSCRIBED' && !first) markStale(ALL);
+        if (status === 'SUBSCRIBED') first = false;
+      });
+    return () => { clearTimeout(timerRef.current); clearTimeout(expect.current); clearTimeout(toastTimer.current); supabase.removeChannel(ch); };
+  }, [userId, markStale]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What the database supports (older databases show a "Database update needed" note)
+  const needsUpdate = loaded && (!indentsOk || logLevel < 4);
+  const gpReady = !needsUpdate && logLevel >= 6;
+  const openReady = loaded && logLevel === 9 && todayOpOk && settingsOk && (!stock.length || 'opening_qty' in stock[0]);
+  const openOn = openReady && openSwitch;
 
   useEffect(() => { if (view === 'scan') scanRef.current?.focus(); }, [view]);
 
@@ -152,7 +257,7 @@ export default function Register({ session }) {
     const { data, error } = await supabase.from('app_settings').update({ opening_stock_enabled: on }).eq('id', 1).select('opening_stock_enabled');
     setOpenBusy(false);
     if (error || !data?.length) return say('Could not change the setting: ' + (error?.message || 'only admins can do this'), true);
-    setOpenOn(on);
+    setOpenSwitch(on);
     say(on ? 'Opening stock entry switched ON' : 'Opening stock entry switched OFF');
   }, [say]);
 
@@ -200,7 +305,7 @@ export default function Register({ session }) {
   const pendingIndents = useMemo(() => indents.filter((i) => i.status === 'pending').sort((a, b) => a.id - b.id), [indents]);
   const myName = profile?.full_name || session.user.email;
   const designations = useMemo(() => uniq(moves.map((m) => m.designation)), [moves]);
-  const gpNo = useMemo(() => Object.fromEntries(gatePasses.map((g) => [g.id, g.gp_no])), [gatePasses]);
+  const gpNo = useMemo(() => ({ ...gpNoLog, ...Object.fromEntries(gatePasses.map((g) => [g.id, g.gp_no])) }), [gpNoLog, gatePasses]);
 
   function openGatePass(id) {
     go({ view: 'gatepass', gp: id }, 'gp');
@@ -252,7 +357,7 @@ export default function Register({ session }) {
     setArmed(null);
     const { error } = await supabase.from('movements').delete().eq('id', id);
     if (error) say('Could not remove that entry: ' + error.message, true);
-    else { say('Entry removed. Stock recalculated.'); load(); }
+    else { say('Entry removed. Stock recalculated.'); afterChange(['stock', 'log', 'indents', 'gp', 'vendors']); }
   }
 
   // Entry's own rack, or the item's current rack for older entries saved without one
@@ -262,8 +367,11 @@ export default function Register({ session }) {
   }
 
   async function exportLog() {
-    const { data, error } = await supabase.from('movements').select(openReady ? MOVE_FIELDS9 : gpReady ? MOVE_FIELDS6 : MOVE_FIELDS).order('created_at').range(0, 49999);
+    const { data, error } = await fetchAll(() => supabase.from('movements').select(openReady ? MOVE_FIELDS9 : gpReady ? MOVE_FIELDS6 : MOVE_FIELDS).order('created_at').order('id'));
     if (error) return say('Export failed: ' + error.message, true);
+    // Gate pass numbers for every entry received back (not only the ones in the log)
+    const all = gpReady ? await fetchAll(() => supabase.from('gate_passes').select('id, gp_no').order('id')) : { data: [] };
+    const gpNo = { ...gpNoLog, ...Object.fromEntries((all.data || []).map((g) => [g.id, g.gp_no])) };
     downloadCsv(`movement-log${rf ? '-rack-' + rf : ''}-${new Date().toLocaleDateString('en-CA')}.csv`, [
       ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Vendor / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Received back on gate pass', 'Rack no.', 'Remarks', 'Entered by'],
       ...data.filter(rackMatch).map((m) => [when(m.created_at), typeLabel(m), m.items?.name, m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.gate_pass_id ? gpNo[m.gate_pass_id] || m.gate_pass_id : '', m.rack_no, m.note, m.profiles?.full_name]),
@@ -297,7 +405,7 @@ export default function Register({ session }) {
     setGpSel(new Set());
     setGpNote('');
     say(`Gate pass ${gp.gp_no} created`);
-    load();
+    afterChange(['gp', 'log']);
     printGatePass(gp.id);
   }
 
@@ -342,13 +450,13 @@ export default function Register({ session }) {
         </div>
       )}
 
-      {loaded && gpReady && !vendorReady && (
+      {loaded && gpReady && vendorReady === false && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for the vendor register: run <code>supabase/update-7-vendors.sql</code> in Supabase → SQL Editor, then reload this page.</div>
         </div>
       )}
 
-      {loaded && vendorReady && !critReady && (
+      {loaded && gpReady && vendorReady !== false && !critReady && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for critical products: run <code>supabase/update-8-critical.sql</code> in Supabase → SQL Editor, then reload this page.</div>
         </div>
@@ -411,7 +519,7 @@ export default function Register({ session }) {
                   mode={mode}
                   item={byCode[current]}
                   userId={userId}
-                  onSaved={(msg) => { say(msg); closeEntry(); load(); }}
+                  onSaved={(msg) => { say(msg); closeEntry(); afterChange(['stock', 'log', 'indents', 'gp', 'vendors']); }}
                   onCancel={closeEntry}
                   onSwitchIn={() => setMode('in')}
                   designations={designations}
@@ -506,12 +614,12 @@ export default function Register({ session }) {
         openReady={openReady} openOn={openOn}
         openId={nav.prod} setOpenId={(c) => (c == null ? closeDetail('prod') : go({ prod: c }, 'prod'))} />}
       {view === 'gatepass' && (
-        <GatePasses gatePasses={gatePasses} gpLines={gpLines} loaded={loaded} ready={gpReady || !loaded}
+        <GatePasses gatePasses={gatePasses} gpLines={gpLines} loaded={gpLoaded} ready={gpReady || !loaded}
           openId={gpOpen} setOpenId={(id) => (id == null ? closeDetail('gp') : go({ gp: id }, 'gp'))} onPdf={printGatePass} say={say}
           onReceive={(code, id) => entryFromProducts(code, 'in', { gp: id })} />
       )}
       {view === 'vendors' && (
-        <Vendors vendors={vendors} vendorProducts={vendorProducts} stock={stock} loaded={loaded} ready={vendorReady || !loaded}
+        <Vendors vendors={vendors} vendorProducts={vendorProducts} stock={stock} loaded={vLoaded} ready={vendorReady !== false}
           isAdmin={isAdmin} openId={vendorOpen} setOpenId={(id) => (id == null ? closeDetail('vendor') : go({ vendor: id }, 'vendor'))} say={say} />
       )}
       {view === 'users' && isAdmin && (

@@ -39,6 +39,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before Opening stock was added?** Also run `supabase/update-9-opening-stock.sql` and then `supabase/update-10-opening-vendor.sql` once each in the SQL Editor (after update 8). They add opening stock entry (with vendor and invoice / GRN no.) and the admin on/off switch without touching existing data.
 
+> **Set up before the speed update?** Also run `supabase/update-11-speed.sql` once in the SQL Editor (after update 10), at a time when nobody is saving an entry. It makes saving and loading faster without touching existing data.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -231,6 +233,7 @@ components/CameraScanner.js      live camera barcode scanning
 components/AdminUsers.js         Manage users screen (admins only)
 lib/supabase.js                  database connection (browser)
 lib/supabaseAdmin.js             admin connection (server only)
+lib/fetchAll.js                  loads more than 1,000 rows (Supabase sends 1,000 at a time)
 lib/format.js                    number/date formatting, CSV download
 supabase/schema.sql              run once in Supabase SQL Editor (new setups)
 supabase/update-2-rack-number.sql  run once if you set up before rack numbers were added
@@ -242,5 +245,6 @@ supabase/update-7-vendors.sql            run once to add the Vendor register
 supabase/update-8-critical.sql           run once to add Critical products
 supabase/update-9-opening-stock.sql      run once to add Opening stock and its on/off switch
 supabase/update-10-opening-vendor.sql    run once to add vendor and invoice / GRN no. on opening stock
+supabase/update-11-speed.sql             run once to make saving and loading faster
 .env.example                     list of the 3 keys
 ```

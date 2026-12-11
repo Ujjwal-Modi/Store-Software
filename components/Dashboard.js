@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { fetchAll } from '@/lib/fetchAll';
 import { PLANTS, fmt, rs, ymd, addDays, dayLabel } from '@/lib/format';
 import BarChart from './BarChart';
 import DateRange from './DateRange';
@@ -26,8 +27,8 @@ export default function Dashboard({ stock, indents, version, onLow, onCritical, 
       const [d, v, o] = await Promise.all([
         supabase.from('daily_summary').select('*').gte('day', from).lte('day', to),
         supabase.rpc('stock_value_series', { d_from: from, d_to: to }),
-        supabase.from('movements').select('code, qty, cost, plant, items(name, unit)').eq('type', 'out')
-          .gte('created_at', startTs).lt('created_at', endTs).range(0, 49999),
+        fetchAll(() => supabase.from('movements').select('code, qty, cost, plant, items(name, unit)').eq('type', 'out')
+          .gte('created_at', startTs).lt('created_at', endTs).order('id')),
       ]);
       if (!live) return;
       const err = d.error || v.error || o.error;

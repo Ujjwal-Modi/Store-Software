@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { fetchAll } from '@/lib/fetchAll';
 import { CATEGORIES, fmt, rs, when, longDate, downloadCsv } from '@/lib/format';
 import Combo from './Combo';
 
@@ -116,9 +117,9 @@ function Details({ v, products, isAdmin, onClose, say }) {
 
   useEffect(() => {
     let live = true;
-    supabase.from('movements')
+    fetchAll(() => supabase.from('movements')
       .select('id, code, qty, cost, doc_no, rack_no, note, created_at, items(name, unit, category), indents(indent_no), profiles(full_name)')
-      .eq('vendor_id', v.id).eq('type', 'in').order('created_at', { ascending: false }).limit(2000)
+      .eq('vendor_id', v.id).eq('type', 'in').order('created_at', { ascending: false }).order('id', { ascending: false }))
       .then(({ data, error }) => {
         if (!live) return;
         if (error) { say('Could not load stock IN entries: ' + error.message, true); setIns([]); return; }
