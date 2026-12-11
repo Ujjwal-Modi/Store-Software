@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { CATEGORIES, UNITS, fmt, rs, when, downloadCsv } from '@/lib/format';
+import { CATEGORIES, UNITS, fmt, rs, when, longDate, downloadCsv, typeLabel, typePill } from '@/lib/format';
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId }) {
+export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false }) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState(initialShow);
   const [cat, setCat] = useState('');
@@ -24,13 +24,15 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
     if (show === 'low') return isLow(i);
     if (show === 'critical') return !!i.critical;
     if (show === 'critlow') return !!i.critical && isLow(i);
+    if (show === 'noopen') return i.opening_qty == null;
+    if (show === 'open') return i.opening_qty != null;
     return true;
   });
 
   function exportCsv() {
     downloadCsv(`products-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Item', 'Barcode', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value', 'Registered on'],
-      ...list.map((i) => [i.name, i.code, i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : '', new Date(i.created_at).toLocaleDateString('en-IN')]),
+      ['Item', 'Barcode', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
+      ...list.map((i) => [i.name, i.code, i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]),
     ]);
   }
 
@@ -52,6 +54,8 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
             <option value="low">Low stock</option>
             <option value="critical">Critical products</option>
             <option value="critlow">Critical and low stock</option>
+            {openReady && <option value="noopen">Opening stock not entered</option>}
+            {openReady && <option value="open">Opening stock entered</option>}
           </select>
           <select aria-label="Category filter" value={cat} onChange={(e) => setCat(e.target.value)}>
             <option value="">All categories</option>
@@ -63,7 +67,11 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
           </select>
         </div>
 
-        {current && <Details item={current} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} />}
+        {show === 'noopen' && loaded && (
+          <p className="note">{list.length ? `${fmt(list.length)} product${list.length === 1 ? '' : 's'} still need an opening stock count.` : 'Every registered product has its opening stock entered.'}{openOn && list.length ? ' Click a product, then Opening stock.' : ''}</p>
+        )}
+
+        {current && <Details item={current} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} />}
 
         {!loaded ? <div className="empty">Loading products…</div>
           : !stock.length ? <div className="empty">No products yet. Scan a barcode in <b>Stock IN</b> to register the first one.</div>
@@ -97,7 +105,7 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
   );
 }
 
-function Details({ item, isAdmin, onClose, onEntry, say }) {
+function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, openOn = false }) {
   const [hist, setHist] = useState(null);
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -107,7 +115,7 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
     setEdit(null);
     supabase
       .from('movements')
-      .select('id, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, created_at, profiles(full_name)')
+      .select('id, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, created_at, profiles(full_name)' + (openReady ? ', is_opening' : ''))
       .eq('code', item.code)
       .order('created_at', { ascending: false })
       .limit(500)
@@ -118,7 +126,7 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
           .eq('code', item.code).order('created_at', { ascending: false }).limit(500);
         setHist(old.error ? [] : old.data);
       });
-  }, [item.code, item.balance]);
+  }, [item.code, item.balance, openReady]);
 
   async function saveEdit(e) {
     e.preventDefault();
@@ -139,7 +147,7 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
   function exportHistory() {
     downloadCsv(`${item.code}-history.csv`, [
       ['Date time', 'Type', 'Qty', 'Unit', 'Supplier / Issued to', 'Designation', 'Plant', 'Invoice / GRN no.', 'Rack no.', 'Remarks', 'Entered by'],
-      ...(hist || []).slice().reverse().map((m) => [when(m.created_at), m.type.toUpperCase(), m.qty, item.unit, m.party, m.designation, m.plant, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
+      ...(hist || []).slice().reverse().map((m) => [when(m.created_at), typeLabel(m), m.qty, item.unit, m.party, m.designation, m.plant, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
     ]);
   }
 
@@ -190,12 +198,14 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
             <div><dt>Rack no.</dt><dd>{item.rack_no || '—'}</dd></div>
             <div><dt>Last cost / unit</dt><dd>{item.last_cost != null ? rs(item.last_cost) : '—'}</dd></div>
             {'critical' in item && <div><dt>Critical product</dt><dd className={item.critical ? 'low' : ''}>{item.critical ? 'Yes' : 'No'}</dd></div>}
+            {openReady && <div><dt>Opening stock</dt><dd className={item.opening_qty == null ? 'txt' : ''}>{item.opening_qty == null ? 'Not entered' : `${fmt(item.opening_qty)} ${item.unit}`}</dd>{item.opening_at && <small className="note">{longDate(item.opening_at)}</small>}</div>}
             <div><dt>Low-stock alert</dt><dd>{Number(item.min_stock) > 0 ? fmt(item.min_stock) : 'Off'}</dd></div>
             <div><dt>Registered on</dt><dd>{new Date(item.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</dd></div>
           </dl>
           <div className="acts">
             <button type="button" className="primary in-btn" onClick={() => onEntry(item.code, 'in')}>▼ Stock IN</button>
             <button type="button" className="primary out-btn" onClick={() => onEntry(item.code, 'out')} disabled={Number(item.balance) <= 0}>▲ Stock OUT</button>
+            {openOn && item.opening_qty == null && <button type="button" className="primary open-btn" onClick={() => onEntry(item.code, 'opening')}>◆ Opening stock</button>}
             {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '', critical: !!item.critical })}>Edit details</button>}
             <button type="button" onClick={exportHistory} disabled={!hist?.length}>Download history</button>
           </div>
@@ -211,7 +221,7 @@ function Details({ item, isAdmin, onClose, onEntry, say }) {
               {hist.map((m) => (
                 <tr key={m.id}>
                   <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
-                  <td data-l="Type"><span className={'pill ' + (m.type === 'in' ? 'pin' : 'pout')}>{m.type === 'in' ? 'IN' : 'OUT'}</span></td>
+                  <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
                   <td data-l="Qty" className="num">{fmt(m.qty)}</td>
                   <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                   <td data-l="Supplier / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}{m.note && <div className="note">{m.note}</div>}</td>

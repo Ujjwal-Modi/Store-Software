@@ -37,6 +37,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before the Vendor register was added?** Also run `supabase/update-7-vendors.sql` once in the SQL Editor (after update 6). It creates the vendor register and links your old Stock IN entries to vendors using the supplier names already typed.
 
+> **Set up before Opening stock was added?** Also run `supabase/update-9-opening-stock.sql` once in the SQL Editor (after update 8). It adds opening stock entry and the admin on/off switch without touching existing data.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -167,6 +169,8 @@ The item now appears under **All products**.
 | Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → type in the gate pass box and pick from the list → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
 | See vendors | **Vendors** → search by name → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to rename a vendor or add a note. |
 | See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
+| Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, cost per unit → **Save opening stock**. Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent, gate pass or vendor needed. It counts in the balance and stock value, but not in the daily Stock IN figures or vendor reports. **All products** → filter **Opening stock not entered** shows what is still to count. A wrong count: admin clicks **Remove** in the movement log, then enter it again. |
+| Switch opening stock off / on | Admin: **Manage users** → **Opening stock entry** → **Switch OFF** (or **Switch off opening stock** on the Stock entry screen). The option disappears for everyone; entries already made stay. Switch it back **ON** any time, e.g. for a newly found rack. |
 | Goods issued | **Stock OUT** → scan → quantity, issued to, designation, **plant name** (list), **place** → Save |
 | Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
 | Wrong indent | Admin clicks **Cancel** on a pending indent. |
@@ -215,7 +219,7 @@ components/Login.js              sign-in screen
 components/Register.js           app bar + Stock entry screen: IN/OUT mode, scan box, movement log
 components/Products.js           All products: search, filters, product details and history, CSV
 components/Logo.js               Teakay logo (public/teakay-logo.png)
-components/EntryForm.js          IN / OUT entry slip (cost, indent, plant, place)
+components/EntryForm.js          IN / OUT / opening stock entry slip (cost, indent, plant, place)
 components/Dashboard.js          home page: values, low stock, most moving stock, plants, charts
 components/BarChart.js           bar chart by date
 components/Combo.js              one search box with a drop-down list (gate pass, indent, vendor, product filter)
@@ -235,5 +239,7 @@ supabase/update-4-indent-gatepass.sql    run once if you set up before Indents /
 supabase/update-5-server-access.sql      run once if Manage users says "Only admins" while you are admin
 supabase/update-6-gatepass-stock-in.sql  run once to add Stock IN against a gate pass and the Gate passes screen
 supabase/update-7-vendors.sql            run once to add the Vendor register
+supabase/update-8-critical.sql           run once to add Critical products
+supabase/update-9-opening-stock.sql      run once to add Opening stock and its on/off switch
 .env.example                     list of the 3 keys
 ```

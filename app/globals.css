@@ -366,3 +366,23 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--red); cu
 /* Enter button keeps its colour on hover (the general button hover made it blush with white text) */
 .scanbox .enterbtn:hover:not(:disabled) { background: var(--red-dark); color: #fff; border-color: transparent; }
 .mode-out .scanbox .enterbtn:hover:not(:disabled) { background: #8f5500; color: #fff; }
+
+/* ---------- Update 9: opening stock ---------- */
+:root { --open: var(--good); --open-dark: #215c3a; }
+.mode-open .modes .open.on, .mode-open .modes .open.on:hover { background: #fff; color: var(--open); }
+.mode-open .modetag::after { content: 'OPENING'; background: var(--open); }
+.mode-open .scanbox svg { color: var(--open); }
+.mode-open .slip { border-top-color: var(--open); }
+.mode-open .slip .primary, .open-btn { background: var(--open) !important; }
+.mode-open .slip .primary:hover:not(:disabled), .open-btn:hover:not(:disabled) { background: var(--open-dark) !important; }
+.mode-open .scanbox .enterbtn { background: var(--open); }
+.mode-open .scanbox .enterbtn:hover:not(:disabled) { background: var(--open-dark); color: #fff; }
+.popen { background: var(--open); }
+.openbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 14px; padding: 10px 14px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); border-radius: var(--radius); font-size: 14px; }
+.openbar span { flex: 1 1 280px; }
+.openbar button { background: #fff; color: var(--ink); border-color: #fff; }
+.figs small.note { display: block; margin-top: 2px; }
+.facts small.note { display: block; }
+.setting { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--open); border-radius: var(--radius); padding: 16px 20px; }
+.setting h3 { font-size: 22px; color: var(--ink); }
+.setting .note { margin: 4px 0 0; }

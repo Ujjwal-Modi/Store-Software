@@ -16,6 +16,11 @@ truncate table
   public.vendors
 restart identity;
 
+-- Opening stock entry switched back ON (update 9), so the counting can start again
+do $$ begin
+  update public.app_settings set opening_stock_enabled = true;
+exception when undefined_table then null; end $$;
+
 -- Check: every count should be 0, users should still be there
 select
   (select count(*) from public.items)       as products,

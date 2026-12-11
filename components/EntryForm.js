@@ -5,10 +5,13 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false }) {
-  const isIn = mode === 'in';
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false }) {
+  // Opening stock: stock already in the store, saved as a Stock IN marked "opening" (no indent, gate pass or vendor)
+  const isOpen = mode === 'opening';
+  const isIn = mode === 'in' || isOpen;
+  const isBuy = mode === 'in'; // a real Stock IN (purchase or gate pass return)
   // A registered product must come in against an indent or a gate pass (new products: indent optional)
-  const mustLink = isIn && !!item && gpReady;
+  const mustLink = isBuy && !!item && gpReady;
   const [f, setF] = useState({
     name: '', unit: 'pcs', category: '', min_stock: '',
     qty: '', party: '', designation: '', plant: '', place: '', doc_no: '', rack_no: item?.rack_no || '', note: '',
@@ -18,10 +21,18 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(null); // who entered this product's opening stock
   const first = useRef(null);
+  const openDone = isOpen && item && item.opening_qty != null;
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
 
   useEffect(() => { first.current?.focus(); }, [code, mode]);
+
+  useEffect(() => {
+    if (!openDone) return;
+    supabase.from('movements').select('qty, cost, created_at, profiles(full_name)').eq('code', code).eq('is_opening', true).limit(1)
+      .then(({ data }) => setPrevOpen(data?.[0] || null));
+  }, [openDone, code]);
 
   // Pending indents: this product first, then new-product indents, then the rest
   const mine = pendingIndents.filter((i) => i.code === code);
@@ -29,8 +40,8 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   const others = pendingIndents.filter((i) => i.code && i.code !== code);
   const ind = pendingIndents.find((i) => String(i.id) === f.indent) || null;
   const wrongIndent = ind && ind.code && ind.code !== code;
-  const useIndent = isIn && f.against !== 'gp';
-  const useGp = isIn && gpReady && !!item && f.against === 'gp';
+  const useIndent = isBuy && f.against !== 'gp';
+  const useGp = isBuy && gpReady && !!item && f.against === 'gp';
 
   // Gate passes this product went out on, with some quantity still to come back
   const gpById = Object.fromEntries(gatePasses.map((g) => [String(g.id), g]));
@@ -105,6 +116,24 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     );
   }
 
+  // Opening stock already entered for this product: show who entered it, no second entry
+  if (openDone) {
+    const by = prevOpen?.profiles?.full_name;
+    return (
+      <div className="slip">
+        <div className="k">Opening stock entry</div>
+        <h2>{item.name}</h2>
+        <div className="code">Barcode {code}{item.rack_no ? ' · Rack ' + item.rack_no : ''}</div>
+        <p className="err">
+          Opening stock already entered{by ? ' by ' + by : ''} on {longDate(prevOpen?.created_at || item.opening_at)}: {fmt(item.opening_qty)} {item.unit}
+          {prevOpen?.cost != null ? ` at ${rs(prevOpen.cost)} per unit` : ''}.
+        </p>
+        <p className="note">If that count is wrong, ask an admin to remove the entry in the movement log, then enter it again. Stock that arrived after the count goes in as a normal Stock IN.</p>
+        <div className="acts"><button type="button" onClick={onCancel}>Close</button></div>
+      </div>
+    );
+  }
+
   async function save(e) {
     e.preventDefault();
     setErr('');
@@ -116,7 +145,8 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (!isIn && qty > Number(item.balance)) return setErr(`Only ${fmt(item.balance)} ${item.unit} in stock. You can't send out ${fmt(qty)}.`);
     const cost = f.cost.trim() === '' ? null : Number(f.cost);
     if (isIn && !f.rack_no.trim()) return setErr('Enter the rack number.');
-    if (isIn && !useGp && !(cost > 0)) return setErr('Enter the cost per unit (more than 0).');
+    if (isBuy && !useGp && !(cost > 0)) return setErr('Enter the cost per unit (more than 0).');
+    if (isOpen && !(cost >= 0)) return setErr('Enter the cost per unit (0 or more).');
     if (mustLink && !f.against) return setErr('This product is already registered. Choose whether it comes in against an indent or a gate pass.');
     if (mustLink && f.against === 'indent' && !ind) return setErr('Choose the indent.');
     if (useGp && !gpSel) return setErr(gpOpen.length ? 'Choose the gate pass.' : 'No open gate pass has this product on it. Choose "Indent" instead.');
@@ -137,15 +167,16 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       if (error && error.code !== '23505') { setBusy(false); return setErr('Could not save the item: ' + error.message); }
     }
     const { error } = await supabase.from('movements').insert({
-      code, type: mode, qty,
-      party: (isIn && !useGp && vendorMatch ? vendorMatch.name : normName(f.party)) || null,
+      code, type: isOpen ? 'in' : mode, qty,
+      ...(isOpen ? { is_opening: true } : {}),
+      party: isOpen ? null : (isIn && !useGp && vendorMatch ? vendorMatch.name : normName(f.party)) || null,
       designation: isIn ? null : f.designation.trim() || null,
       plant: isIn ? null : f.plant || null,
       place: isIn ? null : f.place.trim() || null,
       cost: isIn && !useGp ? cost : null, // OUT and gate pass returns are valued at the last cost by the database
       indent_id: useIndent && ind ? ind.id : null,
       ...(gpReady ? { gate_pass_id: useGp ? gpSel.id : null } : {}),
-      doc_no: isIn ? f.doc_no.trim() || null : null,
+      doc_no: isBuy ? f.doc_no.trim() || null : null,
       rack_no: isIn ? rack : item?.rack_no || null, // OUT keeps the item's rack quietly, for the rack filter
       note: f.note.trim() || null,
       created_by: userId,
@@ -160,7 +191,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (error) {
       if (/Not enough stock/.test(error.message)) return setErr(error.message + '. Someone may have just issued this item.');
       if (/Indent/.test(error.message)) return setErr(error.message + '. Choose another indent.');
-      if (/[Gg]ate pass|already registered/.test(error.message)) return setErr(error.message + '.');
+      if (/[Gg]ate pass|already registered|[Oo]pening stock/.test(error.message)) return setErr(error.message.replace(/\.?$/, '.'));
       return setErr('Could not save: ' + error.message);
     }
     let tail = '';
@@ -171,14 +202,15 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       const left = Number(ind.pending_qty) - qty;
       tail = left === 0 ? ` · Indent ${ind.indent_no} completed` : left > 0 ? ` · Indent ${ind.indent_no}: ${fmt(left)} still pending` : ` · Indent ${ind.indent_no} moved to Error (${fmt(-left)} extra)`;
     }
-    onSaved(`Saved: ${isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}${tail}${critMsg}`);
+    onSaved(`Saved: ${isOpen ? 'Opening stock' : isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}${tail}${critMsg}`);
   }
 
   const low = item && item.min_stock > 0 && Number(item.balance) <= Number(item.min_stock);
 
   return (
     <form className="slip" onSubmit={save} noValidate>
-      <div className="k">{isIn ? 'Stock IN entry' : 'Stock OUT entry'}</div>
+      <div className="k">{isOpen ? 'Opening stock entry' : isIn ? 'Stock IN entry' : 'Stock OUT entry'}</div>
+      {isOpen && <p className="note">Enter the quantity counted on the rack today. One entry per product; no indent or vendor needed.</p>}
       {item ? (
         <>
           <h2>{item.name}{item.critical && <span className="crittag">Critical</span>}</h2>
@@ -215,6 +247,11 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
         {isIn ? (
           <>
             <div className="f"><label htmlFor="e_rack">Rack number <i>*</i></label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
+            {isOpen ? (
+              <div className="f"><label htmlFor="e_cost">Cost per unit (₹) <i>*</i></label>
+                <input id="e_cost" type="number" min="0" step="any" inputMode="decimal" placeholder={item?.last_cost != null ? 'Last: ' + rs(item.last_cost) : 'e.g. 125.50'} value={f.cost} onChange={set('cost')} />
+                {Number(f.qty) > 0 && Number(f.cost) > 0 && <div className="note">Value {rs(Number(f.qty) * Number(f.cost))}</div>}</div>
+            ) : (<>
             {useGp ? (
               <div className="f"><label htmlFor="e_party">Returned by</label><input id="e_party" value={f.party} onChange={set('party')} /></div>
             ) : (
@@ -257,6 +294,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
                 {mustLink && !pendingIndents.length && <div className="note warn">There are no pending indents. Create one under Indent first.</div>}
               </div>
             )}
+            </>)}
 
             {useGp && (
               <div className="f full"><label htmlFor="e_gp">Gate pass <i>*</i></label>
@@ -299,7 +337,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       </div>
       {err && <p className="err">{err}</p>}
       <div className="acts">
-        <button className="primary" disabled={busy}>{busy ? 'Saving…' : `Save ${isIn ? 'IN' : 'OUT'} entry`}</button>
+        <button className="primary" disabled={busy}>{busy ? 'Saving…' : isOpen ? 'Save opening stock' : `Save ${isIn ? 'IN' : 'OUT'} entry`}</button>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { fmt, rs, when, startOfToday, downloadCsv } from '@/lib/format';
+import { fmt, rs, when, startOfToday, downloadCsv, typeLabel, typePill } from '@/lib/format';
 import { gatePassPdf } from '@/lib/pdf';
 import EntryForm from './EntryForm';
 import CameraScanner from './CameraScanner';
@@ -16,6 +16,7 @@ import Vendors from './Vendors';
 
 const MOVE_FIELDS = 'id, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
 const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
+const MOVE_FIELDS9 = MOVE_FIELDS6 + ', is_opening';
 const OLD_FIELDS = 'id, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
 
 // Gate pass a movement is on (the link comes back as an object or a one-item list)
@@ -49,10 +50,13 @@ export default function Register({ session }) {
   const [gpNote, setGpNote] = useState('');
   const [gpBusy, setGpBusy] = useState(false);
   const [needsUpdate, setNeedsUpdate] = useState(false);
-  const [mode, setMode] = useState('in');
+  const [mode, setMode] = useState('in'); // in | out | opening
+  const [openOn, setOpenOn] = useState(false);   // opening stock entry switched on (admin switch)
+  const [openReady, setOpenReady] = useState(false); // update 9 run
+  const [openBusy, setOpenBusy] = useState(false);
   const [stock, setStock] = useState([]);
   const [moves, setMoves] = useState([]);
-  const [today, setToday] = useState({ in: 0, out: 0 });
+  const [today, setToday] = useState({ in: 0, out: 0, opening: 0 });
   const [profile, setProfile] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState(null);
@@ -73,16 +77,21 @@ export default function Register({ session }) {
   }, []);
 
   const load = useCallback(async () => {
-    let [s, m, t, ix, gs, gl, vs, vp] = await Promise.all([
+    let [s, m, t, ix, gs, gl, vs, vp, st] = await Promise.all([
       supabase.from('stock_balance').select('*').order('name'),
-      supabase.from('movements').select(MOVE_FIELDS6).order('created_at', { ascending: false }).limit(300),
-      supabase.from('movements').select('type, qty').gte('created_at', startOfToday().toISOString()),
+      supabase.from('movements').select(MOVE_FIELDS9).order('created_at', { ascending: false }).limit(300),
+      supabase.from('movements').select('type, qty, is_opening').gte('created_at', startOfToday().toISOString()),
       supabase.from('indents').select('*, profiles(full_name)').order('id', { ascending: false }).limit(3000),
       supabase.from('gate_pass_summary').select('*').order('id', { ascending: false }).limit(5000),
       supabase.from('gate_pass_lines').select('*').limit(50000),
       supabase.from('vendor_summary').select('*').order('name').limit(10000),
       supabase.from('vendor_products').select('*').limit(50000),
+      supabase.from('app_settings').select('opening_stock_enabled').eq('id', 1).maybeSingle(),
     ]);
+    // Update 9 not run yet: load without the opening stock mark
+    const opOk = !m.error && !t.error && !st.error;
+    if (m.error) m = await supabase.from('movements').select(MOVE_FIELDS6).order('created_at', { ascending: false }).limit(300);
+    if (t.error) t = await supabase.from('movements').select('type, qty').gte('created_at', startOfToday().toISOString());
     // Update 6 not run yet: load the log without the gate pass link on stock IN
     if (m.error) m = await supabase.from('movements').select(MOVE_FIELDS).order('created_at', { ascending: false }).limit(300);
     // Database not updated yet: keep the old screens working and say what to run
@@ -96,6 +105,9 @@ export default function Register({ session }) {
     if (err) return say('Could not load data: ' + err.message, true);
     setStock(s.data);
     setMoves(m.data);
+    const opReady = opOk && (!s.data.length || 'opening_qty' in s.data[0]);
+    setOpenReady(opReady);
+    setOpenOn(opReady && st.data?.opening_stock_enabled !== false);
     setIndents(ix.data);
     const gpOk = !missing && !gs.error && !gl.error;
     setGpReady(gpOk);
@@ -106,8 +118,8 @@ export default function Register({ session }) {
     setVendors(vOk ? vs.data : []);
     setVendorProducts(vOk ? vp.data : []);
     setVersion((v) => v + 1);
-    const tt = { in: 0, out: 0 };
-    for (const r of t.data) tt[r.type] += Number(r.qty);
+    const tt = { in: 0, out: 0, opening: 0 };
+    for (const r of t.data) tt[r.is_opening ? 'opening' : r.type] += Number(r.qty);
     setToday(tt);
     setLoaded(true);
   }, [say]);
@@ -124,11 +136,25 @@ export default function Register({ session }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_pass_items' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_passes' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, reload)
       .subscribe();
     return () => { clearTimeout(timer.current); clearTimeout(toastTimer.current); supabase.removeChannel(ch); };
   }, [load, userId]);
 
   useEffect(() => { if (view === 'scan') scanRef.current?.focus(); }, [view]);
+
+  // Opening stock switched off while someone is in Opening mode: back to Stock IN
+  useEffect(() => { if (loaded && !openOn && mode === 'opening') { setMode('in'); setCurrent(null); } }, [loaded, openOn, mode]);
+
+  // Admin switch: opening stock entry on / off for everyone
+  const setOpening = useCallback(async (on) => {
+    setOpenBusy(true);
+    const { data, error } = await supabase.from('app_settings').update({ opening_stock_enabled: on }).eq('id', 1).select('opening_stock_enabled');
+    setOpenBusy(false);
+    if (error || !data?.length) return say('Could not change the setting: ' + (error?.message || 'only admins can do this'), true);
+    setOpenOn(on);
+    say(on ? 'Opening stock entry switched ON' : 'Opening stock entry switched OFF');
+  }, [say]);
 
   // ---- Browser Back / Forward between screens and details ----
   const go = useCallback((patch, opened = null) => {
@@ -236,11 +262,11 @@ export default function Register({ session }) {
   }
 
   async function exportLog() {
-    const { data, error } = await supabase.from('movements').select(gpReady ? MOVE_FIELDS6 : MOVE_FIELDS).order('created_at').range(0, 49999);
+    const { data, error } = await supabase.from('movements').select(openReady ? MOVE_FIELDS9 : gpReady ? MOVE_FIELDS6 : MOVE_FIELDS).order('created_at').range(0, 49999);
     if (error) return say('Export failed: ' + error.message, true);
     downloadCsv(`movement-log${rf ? '-rack-' + rf : ''}-${new Date().toLocaleDateString('en-CA')}.csv`, [
       ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Vendor / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Received back on gate pass', 'Rack no.', 'Remarks', 'Entered by'],
-      ...data.filter(rackMatch).map((m) => [when(m.created_at), m.type.toUpperCase(), m.items?.name, m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.gate_pass_id ? gpNo[m.gate_pass_id] || m.gate_pass_id : '', m.rack_no, m.note, m.profiles?.full_name]),
+      ...data.filter(rackMatch).map((m) => [when(m.created_at), typeLabel(m), m.items?.name, m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.gate_pass_id ? gpNo[m.gate_pass_id] || m.gate_pass_id : '', m.rack_no, m.note, m.profiles?.full_name]),
     ]);
   }
 
@@ -279,13 +305,15 @@ export default function Register({ session }) {
   // Update 8 adds the critical flag to products
   const critReady = loaded && (!stock.length || 'critical' in stock[0]);
   const t0 = startOfToday();
-  const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0 : m.type === lf)));
+  const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0
+    : lf === 'opening' ? m.is_opening : lf === 'in' ? m.type === 'in' && !m.is_opening : m.type === lf)));
+  const openDone = stock.filter((i) => i.opening_qty != null).length;
   const tab = (v, label) => (
     <button type="button" className={'tab' + (view === v ? ' on' : '')} aria-current={view === v ? 'page' : undefined} onClick={() => go(v === 'products' ? { view: v, prodShow: 'all', prod: null } : { view: v })}>{label}</button>
   );
 
   return (
-    <div className={mode === 'in' ? 'mode-in' : 'mode-out'}>
+    <div className={mode === 'in' ? 'mode-in' : mode === 'out' ? 'mode-out' : 'mode-open'}>
       <header className="appbar">
         <div className="wrap bar">
           <Logo />
@@ -326,6 +354,12 @@ export default function Register({ session }) {
         </div>
       )}
 
+      {loaded && critReady && !openReady && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for opening stock: run <code>supabase/update-9-opening-stock.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
       {loaded && !needsUpdate && !gpReady && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for stock IN against a gate pass: run <code>supabase/update-6-gatepass-stock-in.sql</code> in Supabase → SQL Editor, then reload this page.</div>
@@ -352,6 +386,7 @@ export default function Register({ session }) {
                 <div className="modes" role="group" aria-label="Entry type">
                   <button type="button" className={'in' + (mode === 'in' ? ' on' : '')} aria-pressed={mode === 'in'} onClick={() => { setMode('in'); scanRef.current?.focus(); }}>▼ Stock IN</button>
                   <button type="button" className={'out' + (mode === 'out' ? ' on' : '')} aria-pressed={mode === 'out'} onClick={() => { setMode('out'); scanRef.current?.focus(); }}>▲ Stock OUT</button>
+                  {openOn && <button type="button" className={'open' + (mode === 'opening' ? ' on' : '')} aria-pressed={mode === 'opening'} onClick={() => { setMode('opening'); scanRef.current?.focus(); }}>◆ Opening stock</button>}
                 </div>
               </div>
               <div className="scanrow">
@@ -364,6 +399,13 @@ export default function Register({ session }) {
                 <button type="button" className="cambtn" onClick={() => setCamera((c) => !c)}>📷 {camera ? 'Close camera' : 'Scan with camera'}</button>
               </div>
               {camera && <CameraScanner onResult={onCamResult} onClose={closeCam} />}
+              {mode === 'opening' && openOn && (
+                <div className="openbar">
+                  <span>Opening stock: scan each product already in the store and enter the quantity counted. <b>{fmt(openDone)} of {fmt(stock.length)}</b> registered products done.</span>
+                  <button type="button" className="sm" onClick={() => go({ view: 'products', prodShow: 'noopen', prod: null })}>Show products still to count</button>
+                  {isAdmin && <button type="button" className="sm" disabled={openBusy} onClick={() => setOpening(false)}>Switch off opening stock</button>}
+                </div>
+              )}
             </div>
           </section>
 
@@ -388,6 +430,7 @@ export default function Register({ session }) {
                   vendors={vendors}
                   vendorProducts={vendorProducts}
                   critReady={critReady}
+                  openReady={openReady}
                 />
               </div>
             </section>
@@ -396,7 +439,7 @@ export default function Register({ session }) {
           <section className="band" style={{ paddingBottom: 0 }}>
             <div className="wrap figs">
               <div><span>Products registered</span><b>{fmt(stock.length)}</b></div>
-              <div><span>Received today (units)</span><b className="fin">{fmt(today.in)}</b></div>
+              <div><span>Received today (units)</span><b className="fin">{fmt(today.in)}</b>{today.opening > 0 && <small className="note">+ {fmt(today.opening)} opening stock</small>}</div>
               <div><span>Issued today (units)</span><b className="fout">{fmt(today.out)}</b></div>
               <div><span>Low-stock products</span><b className={lowCount ? 'low' : ''}>{fmt(lowCount)}</b></div>
             </div>
@@ -408,7 +451,7 @@ export default function Register({ session }) {
                 <h2>Movement log</h2>
                 <div className="tools">
                   <select aria-label="Filter log" value={lf} onChange={(e) => setLf(e.target.value)}>
-                    <option value="">All entries</option><option value="in">IN only</option><option value="out">OUT only</option><option value="today">Today only</option>
+                    <option value="">All entries</option><option value="in">IN only</option><option value="out">OUT only</option>{openReady && <option value="opening">Opening stock only</option>}<option value="today">Today only</option>
                   </select>
                   <select aria-label="Filter by rack" value={rf} onChange={(e) => setRf(e.target.value)}>
                     <option value="">All racks</option>
@@ -444,7 +487,7 @@ export default function Register({ session }) {
                           <tr key={m.id} className={gpSel.has(m.id) ? 'sel' : ''}>
                             {!needsUpdate && <td data-l="Gate pass">{m.type === 'out' && !gp && <input type="checkbox" aria-label={'Add to gate pass: ' + (m.items?.name || m.code)} checked={gpSel.has(m.id)} onChange={() => toggleGp(m.id)} />}</td>}
                             <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
-                            <td data-l="Type"><span className={'pill ' + (m.type === 'in' ? 'pin' : 'pout')}>{m.type === 'in' ? 'IN' : 'OUT'}</span></td>
+                            <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
                             <td data-l="Item">{m.items?.name || m.code}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
                             <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                             <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
@@ -467,6 +510,7 @@ export default function Register({ session }) {
       )}
 
       {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say}
+        openReady={openReady} openOn={openOn}
         openId={nav.prod} setOpenId={(c) => (c == null ? closeDetail('prod') : go({ prod: c }, 'prod'))} />}
       {view === 'gatepass' && (
         <GatePasses gatePasses={gatePasses} gpLines={gpLines} loaded={loaded} ready={gpReady || !loaded}
@@ -477,7 +521,28 @@ export default function Register({ session }) {
         <Vendors vendors={vendors} vendorProducts={vendorProducts} stock={stock} loaded={loaded} ready={vendorReady || !loaded}
           isAdmin={isAdmin} openId={vendorOpen} setOpenId={(id) => (id == null ? closeDetail('vendor') : go({ vendor: id }, 'vendor'))} say={say} />
       )}
-      {view === 'users' && isAdmin && <AdminUsers myId={userId} />}
+      {view === 'users' && isAdmin && (
+        <>
+          {openReady && (
+            <section className="band" style={{ paddingBottom: 0 }}>
+              <div className="wrap">
+                <div className="setting">
+                  <div>
+                    <h3>Opening stock entry</h3>
+                    <p className="note">{openOn
+                      ? `ON: staff and admins can enter opening stock from Stock entry. ${fmt(openDone)} of ${fmt(stock.length)} products done.`
+                      : 'OFF: the Opening stock option is hidden for everyone. Entries already made stay in stock.'}</p>
+                  </div>
+                  <button type="button" className={openOn ? '' : 'primary'} disabled={openBusy} onClick={() => setOpening(!openOn)}>
+                    {openBusy ? 'Saving…' : openOn ? 'Switch OFF' : 'Switch ON'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+          <AdminUsers myId={userId} />
+        </>
+      )}
 
       {toast && <div className={'toast' + (toast.bad ? ' bad' : '')} role="status" onClick={() => setToast(null)}>{toast.text}</div>}
     </div>
