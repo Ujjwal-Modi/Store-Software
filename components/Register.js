@@ -15,6 +15,7 @@ import Indents from './Indents';
 import GatePasses from './GatePasses';
 import Vendors from './Vendors';
 import People from './People';
+import BarcodeGen from './BarcodeGen';
 
 const MOVE_FIELDS = 'id, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
 const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
@@ -449,6 +450,7 @@ export default function Register({ session }) {
         <div className="wrap tabs">
           {tab('dash', 'Dashboard')}
           {tab('scan', 'Stock entry')}
+          {tab('barcode', 'Barcode generator')}
           {tab('indent', 'Indent')}
           {tab('products', 'All products')}
           {tab('gatepass', 'Gate passes')}
@@ -635,6 +637,7 @@ export default function Register({ session }) {
       {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say}
         openReady={openReady} openOn={openOn}
         openId={nav.prod} setOpenId={(c) => (c == null ? closeDetail('prod') : go({ prod: c }, 'prod'))} />}
+      {view === 'barcode' && <BarcodeGen stock={stock} say={say} />}
       {view === 'gatepass' && (
         <GatePasses gatePasses={gatePasses} gpLines={gpLines} loaded={gpLoaded} ready={gpReady || !loaded}
           openId={gpOpen} setOpenId={(id) => (id == null ? closeDetail('gp') : go({ gp: id }, 'gp'))} onPdf={printGatePass} say={say}
