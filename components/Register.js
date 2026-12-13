@@ -674,7 +674,7 @@ export default function Register({ session }) {
           <section className="band hero">
             <div className="wrap">
               <div className="top">
-                <h1>Stock register</h1>
+                <h1 className="vh">Stock entry</h1>
                 <div className="modes" role="group" aria-label="Entry type">
                   <button type="button" className={'in' + (mode === 'in' ? ' on' : '')} aria-pressed={mode === 'in'} onClick={() => { setMode('in'); scanRef.current?.focus(); }}>▼ Stock IN</button>
                   <button type="button" className={'out' + (mode === 'out' ? ' on' : '')} aria-pressed={mode === 'out'} onClick={() => { setMode('out'); scanRef.current?.focus(); }}>▲ Stock OUT</button>
