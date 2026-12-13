@@ -539,3 +539,59 @@ button, .tab, a, input[type="checkbox"] { touch-action: manipulation; -webkit-ta
 .scanbox { position: relative; }
 .scanbox .scandrop { top: calc(100% + 6px); color: var(--ink); text-align: left; }
 .scanbox .scandrop b { font-size: 16px; }
+
+/* Plants screen */
+.plfilters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.plgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.plgrid .panel { min-width: 0; }
+@media (max-width: 800px) { .plfilters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .plgrid { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .plfilters { grid-template-columns: 1fr; } }
+
+/* Dashboard rank rows open the product / plant */
+.rankbtn { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 6px 8px; margin: -6px -8px; width: calc(100% + 16px); color: inherit; font: inherit; min-height: 0; cursor: pointer; }
+.rankbtn:hover:not(.static), .rankbtn:focus-visible { background: var(--blush); }
+.rankbtn:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+.rankbtn.static { cursor: default; }
+.rankbtn:hover:not(.static) b { text-decoration: underline; }
+
+/* ---------- Phones and tablets: section tabs become a side panel menu ---------- */
+.mnav, .navshade, .drawer-head, .drawer-foot { display: none; }
+@media (max-width: 1279px) {
+  .mnav { display: flex; align-items: center; gap: 10px; padding: 6px max(5vw, 14px); min-height: 52px; }
+  .menubtn { display: inline-flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; padding: 0; border-radius: 10px; color: var(--red); }
+  .mnav-cur { font-weight: 700; font-size: 17px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .navshade { display: block; position: fixed; inset: 0; z-index: 60; background: rgba(20, 18, 18, .45); animation: shadeIn .2s ease; }
+  @keyframes shadeIn { from { opacity: 0; } }
+
+  .navbar .tabs {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 61;
+    width: min(300px, 84vw); max-width: none; margin: 0;
+    display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden;
+    padding: max(10px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom));
+    background: var(--paper); box-shadow: var(--shadow); border-right: 4px solid var(--red);
+    -webkit-mask-image: none; mask-image: none; scroll-snap-type: none;
+    transform: translateX(-105%); visibility: hidden;
+    transition: transform .25s ease, visibility 0s linear .25s;
+  }
+  .navbar .tabs.open { transform: none; visibility: visible; transition: transform .25s ease; }
+  .navbar .tab { width: 100%; text-align: left; border-radius: 10px; min-height: 48px; padding: 0 14px; font-size: 16px; }
+  .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 10px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .drawer-head b { font: 400 22px/1 var(--font-display); letter-spacing: .04em; text-transform: uppercase; color: var(--red); }
+  .drawer-head .ghost { width: 44px; min-height: 44px; padding: 0; }
+  .drawer-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: auto; padding: 14px 14px 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  body.menu-open { overflow: hidden; }
+}
+@media (max-width: 1279px) and (prefers-reduced-motion: reduce) {
+  .navbar .tabs, .navbar .tabs.open { transition: none; }
+  .navshade { animation: none; }
+}
+
+/* Wide screens: all section tabs on one row */
+@media (min-width: 1280px) {
+  .navbar .tabs { gap: 0; }
+  .navbar .tab { padding: 0 12px; font-size: 15px; }
+}
+@media (min-width: 1440px) {
+  .navbar .tab { padding: 0 15px; font-size: 16px; }
+}

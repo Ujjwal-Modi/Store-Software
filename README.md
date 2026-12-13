@@ -45,6 +45,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before cost per unit became optional on opening stock?** Also run `supabase/update-13-opening-cost-optional.sql` once in the SQL Editor (after update 12). Opening stock can then be saved without a cost per unit. It doesn't touch existing data.
 
+> **Set up before the Place list and Plants screen were added?** Also run `supabase/update-14-places.sql` once in the SQL Editor (after update 13), at a time when nobody is saving an entry. It creates the place list from the places already typed on Stock OUT and fills in the plant and place on goods already received back on gate passes. It doesn't change quantities or values.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -167,7 +169,7 @@ The item now appears under **All products**.
 
 | Task | How |
 |---|---|
-| See today's position | **Dashboard** (home page) → click the date button and pick a start day and an end day on the calendar (click one day twice for just that day, or **All** for everything since the first stock entry). Click **Low-stock products** or **Error indents** to open those lists. |
+| See today's position | **Dashboard** (home page) → click the date button and pick a start day and an end day on the calendar (click one day twice for just that day, or **All** for everything since the first stock entry). Click **Low-stock products** or **Error indents** to open those lists. Click a product under **Most moving stock** to open its details, or a plant under **Most stock out plant** to open it on the **Plants** screen for the same dates. |
 | Need to buy something | **Indent** → type the product name and pick it from the list (its last cost fills in; anything not in the list becomes a new product) → quantity → **Add to list** → repeat → **Create indents**. Each product gets its own indent number (IND-00001…). |
 | Requirement file later | **Indent** → **Pending** → tick the indents → **Generate requirement file (PDF)** |
 | Goods arrive | **Stock IN** → scan → quantity, **rack number**, vendor, invoice, **cost per unit**, **indent** → Save. Rack number and cost per unit are compulsory (cost is not asked for gate pass returns); a new product also needs its **low-stock alert** level. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. A product that is **already registered** must come in against an **Indent** or a **Gate pass**; for a new product the indent is optional. |
@@ -177,14 +179,17 @@ The item now appears under **All products**.
 | See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
 | Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, cost per unit → **Save opening stock**. **Vendor name** and **Invoice / GRN no.** are optional (a new vendor name is added to the vendor register). Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent or gate pass needed. It counts in the balance and stock value, but not in the daily Stock IN figures. **All products** → filter **Opening stock entered** shows what is done. A wrong count: admin clicks **Remove** in the movement log, then enter it again. |
 | Switch opening stock off / on | Admin: **Manage users** → **Opening stock entry** → **Switch OFF**. The option disappears for everyone; entries already made stay. Switch it back **ON** any time, e.g. for a newly found rack. |
-| Goods issued | **Stock OUT** → scan → quantity → **Issued to**: type and pick the person from the list (their designation fills in) → **plant name** (list), **place** → Save. Issued to and designation are compulsory. A name not in the list is added to **People** with the designation typed. Changing the designation of a picked person updates it in People; correcting the picked person's name renames them everywhere (or click **Add as a new person instead**). |
+| Goods issued | **Stock OUT** → scan → quantity → **Issued to**: type and pick the person from the list (their designation fills in) → **plant name** (list), **place**: type and pick from the list (places already used for that plant come first) → Save. Issued to and designation are compulsory. A name not in the list is added to **People** with the designation typed. Changing the designation of a picked person updates it in People; correcting the picked person's name renames them everywhere (or click **Add as a new person instead**). A place not in the list is added to it automatically when the entry is saved. |
+| See a plant | **Plants** → click a plant to see everything issued to it and returned from it (returns on its gate passes). Filter by **place**, **person**, **product**, **OUT / returned** and **date range**. The figures, charts, By place / By person / By product tables and the log all follow the filters; click a row in those tables to filter by it. **Download details (CSV)** gives what the filters show. |
 | See people | **People** → search by name → filter by **designation** → click a person to see their details, a chart of stock issued and stock returned by date, and their full stock OUT / returned log. Admins can click **Edit details** to change the name, designation or note. |
-| Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass**. It opens the print window for the **3-inch roll printer** and also downloads the A4 PDF. Click a GP number in the log to download the PDF again, or 🖨 next to it to print the 3-inch slip again (also **Gate passes** → open one → **Print gate pass (3-inch)**). In the print window pick the roll printer, set **Margins: None** and **Scale: 100%**. |
+| Gate pass | After the stock OUT entries are saved, tick them on the **Movement log** tab (or **Select today's OUT entries**) → **Create gate pass**. It opens the print window for the **3-inch roll printer** and also downloads the A4 PDF. Click a GP number in the log to download the PDF again, or 🖨 next to it to print the 3-inch slip again (also **Gate passes** → open one → **Print gate pass (3-inch)**). In the print window pick the roll printer, set **Margins: None** and **Scale: 100%**. |
 | Wrong indent | Admin clicks **Cancel** on a pending indent. |
 | Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock, category or rack → click a product for its details and history |
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
 | Phone/laptop camera | **Scan with camera** → allow camera access |
 | Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates, and a linked indent goes back to pending. |
+| Movement log | **Movement log** tab: every saved entry (latest 300), filter by IN / OUT / opening / today and by rack, tick stock OUT entries to create a gate pass, **Download CSV** for the full history. Also reachable from **Stock entry** → **Movement log →**. |
+| Menu on phones and tablets | On screens narrower than a laptop, tap **☰** at the top to open the side menu with all sections. |
 | Going back | The browser / phone **Back** button goes to the previous screen or closes the open details, instead of leaving the site. |
 | Report for Excel | **Download CSV** on All products (downloads what the filters show), on a product's history, or on the Movement log |
 
@@ -223,7 +228,7 @@ app/page.js                      login check → main screen
 app/layout.js, app/globals.css   page shell and styles
 app/api/admin/users/             server API that creates and updates logins (uses the secret key)
 components/Login.js              sign-in screen
-components/Register.js           app bar + Stock entry screen: IN/OUT mode, scan box, movement log
+components/Register.js           app bar + Stock entry screen: IN/OUT mode, scan box (barcode or product name), movement log
 components/Products.js           All products: search, filters, product details and history, CSV
 components/Logo.js               Teakay logo (public/teakay-logo.png)
 components/EntryForm.js          IN / OUT / opening stock entry slip (cost, indent, plant, place)
@@ -231,6 +236,7 @@ components/Dashboard.js          home page: values, low stock, most moving stock
 components/BarChart.js           bar chart by date
 components/Combo.js              one search box with a drop-down list (gate pass, indent, vendor, product filter)
 components/Vendors.js            Vendor register: list, filters, vendor details, products, stock IN
+components/Plants.js             Plants: stock OUT / returned per plant, filters by place, person, product, date
 components/People.js             People register: list, designation filter, person details, charts, log
 components/GatePasses.js         Gate passes list and details (items out, stock IN against each gate pass)
 components/Indents.js            create indents, pending / completed / error lists, requirement file
@@ -255,5 +261,6 @@ supabase/update-10-opening-vendor.sql    run once to add vendor and invoice / GR
 supabase/update-11-speed.sql             run once to make saving and loading faster
 supabase/update-12-people.sql            run once to add the People register
 supabase/update-13-opening-cost-optional.sql  run once to make cost per unit optional on opening stock
+supabase/update-14-places.sql            run once to add the Place list and the Plants screen
 .env.example                     list of the 3 keys
 ```

@@ -125,16 +125,21 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
   async function saveEdit(e) {
     e.preventDefault();
     if (!edit.name.trim()) return say('Item name can’t be empty.', true);
+    const costTxt = String(edit.last_cost ?? '').trim();
+    const cost = costTxt === '' ? null : Number(costTxt);
+    if (cost !== null && (!Number.isFinite(cost) || cost < 0)) return say('Cost per unit must be 0 or more.', true);
+    const costChanged = cost !== (item.last_cost != null ? Number(item.last_cost) : null);
     setBusy(true);
     const { error } = await supabase.from('items').update({
       name: edit.name.trim(), category: edit.category || null, unit: edit.unit,
       rack_no: edit.rack_no.trim().toUpperCase() || null, min_stock: Number(edit.min_stock) || 0,
       // Only sent once update 8 has added the critical column
       ...('critical' in item ? { critical: !!edit.critical } : {}),
+      ...(costChanged ? { last_cost: cost } : {}),
     }).eq('code', item.code);
     setBusy(false);
     if (error) return say('Could not update: ' + error.message, true);
-    say('Product details updated');
+    say(costChanged ? `Product details updated · Cost per unit now ${cost === null ? 'not set' : rs(cost)}` : 'Product details updated');
     setEdit(null);
   }
 
@@ -168,6 +173,10 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
               <select id="d_unit" value={edit.unit} onChange={set('unit')}>{[...new Set([edit.unit, ...UNITS])].map((u) => <option key={u}>{u}</option>)}</select></div>
             <div className="f"><label htmlFor="d_rack">Rack number</label><input id="d_rack" value={edit.rack_no} onChange={set('rack_no')} /></div>
             <div className="f"><label htmlFor="d_min">Low-stock alert at</label><input id="d_min" type="number" min="0" value={edit.min_stock} onChange={set('min_stock')} /></div>
+            <div className="f"><label htmlFor="d_cost">Cost per unit (last, ₹)</label>
+              <input id="d_cost" type="number" min="0" step="any" inputMode="decimal" placeholder="e.g. 125.50" value={edit.last_cost} onChange={set('last_cost')} />
+              <div className="note">Used for stock value and for valuing future Stock OUT. Entries already saved keep their cost. The next Stock IN with a cost replaces it.</div>
+            </div>
             {'critical' in item && (
               <div className="f full">
                 <label className="chk" htmlFor="d_crit">
@@ -200,7 +209,7 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
             <button type="button" className="primary in-btn" onClick={() => onEntry(item.code, 'in')}>▼ Stock IN</button>
             <button type="button" className="primary out-btn" onClick={() => onEntry(item.code, 'out')} disabled={Number(item.balance) <= 0}>▲ Stock OUT</button>
             {openOn && item.opening_qty == null && <button type="button" className="primary open-btn" onClick={() => onEntry(item.code, 'opening')}>◆ Opening stock</button>}
-            {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '', critical: !!item.critical })}>Edit details</button>}
+            {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '', critical: !!item.critical, last_cost: item.last_cost != null ? String(item.last_cost) : '' })}>Edit details</button>}
             <button type="button" onClick={exportHistory} disabled={!hist?.length}>Download history</button>
           </div>
         </>

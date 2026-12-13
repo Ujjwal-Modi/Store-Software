@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false }) {
   // Opening stock: stock already in the store, saved as a Stock IN marked "opening" (no indent, gate pass or vendor)
   const isOpen = mode === 'opening';
   const isIn = mode === 'in' || isOpen;
@@ -83,6 +83,19 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     key: p.id, label: p.name, search: p.designation || '',
     sub: `${p.designation || 'No designation'} · ${fmt(p.out_entries)} stock OUT entr${Number(p.out_entries) === 1 ? 'y' : 'ies'}`,
   })) : [];
+
+  // Stock OUT: place comes from the place register (a new place is added when the entry is saved)
+  const placeN = normName(f.place);
+  const placeMatch = placeN ? places.find((x) => x.name.toLowerCase() === placeN.toLowerCase()) || null : null;
+  const newPlace = placesReady && !!placeN && !placeMatch;
+  const usedHere = (x) => !!f.plant && (x.plants || []).includes(f.plant);
+  const placeOptions = placesReady ? [...places]
+    .sort((a, b) => (usedHere(b) - usedHere(a)) || a.name.localeCompare(b.name, 'en', { numeric: true }))
+    .map((x) => ({
+      key: x.id, label: x.name, search: (x.plants || []).join(' ') + ' ' + (x.note || ''),
+      group: f.plant ? (usedHere(x) ? 'Used for ' + f.plant : 'Other places') : undefined,
+      sub: `${(x.plants || []).length ? x.plants.join(', ') + ' · ' : ''}${fmt(x.out_entries)} stock OUT entr${Number(x.out_entries) === 1 ? 'y' : 'ies'}`,
+    })) : [];
 
   function partyText(t) {
     setF((p) => {
@@ -205,7 +218,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       designation: isIn ? null : f.designation.trim() || null,
       ...(usePeople ? { person_id: renaming ? picked.id : null } : {}), // the database finds or adds the person by name
       plant: isIn ? null : f.plant || null,
-      place: isIn ? null : f.place.trim() || null,
+      place: isIn ? null : (placeMatch ? placeMatch.name : placeN) || null,
       cost: isIn && !useGp ? cost : null, // OUT and gate pass returns are valued at the last cost by the database
       indent_id: useIndent && ind ? ind.id : null,
       ...(gpReady ? { gate_pass_id: useGp ? gpSel.id : null } : {}),
@@ -248,7 +261,6 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   return (
     <form className="slip" onSubmit={save} noValidate>
       <div className="k">{isOpen ? 'Opening stock entry' : isIn ? 'Stock IN entry' : 'Stock OUT entry'}</div>
-      {isOpen && <p className="note">Enter the quantity counted on the rack today. One entry per product; no indent needed. Vendor, invoice / GRN no. and cost per unit are optional.</p>}
       {item ? (
         <>
           <h2>{item.name}{item.critical && <span className="crittag">Critical</span>}</h2>
@@ -264,7 +276,6 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
         <>
           <h2>New item</h2>
           <div className="code">Barcode {code} <span className="newtag">Not registered yet</span></div>
-          <p className="note">Fill in the item details once. Next time this barcode is scanned they appear automatically.</p>
           <div className="grid">
             <div className="f full"><label htmlFor="i_name">Item name <i>*</i></label><input id="i_name" ref={first} value={f.name} onChange={set('name')} /></div>
             <div className="f"><label htmlFor="i_cat">Category <i>*</i></label>
@@ -388,7 +399,16 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
                 <option value="">Choose…</option>
                 {PLANTS.map((p) => <option key={p}>{p}</option>)}
               </select></div>
-            <div className="f"><label htmlFor="e_place">Place</label><input id="e_place" placeholder="e.g. Line 2, Packing hall" value={f.place} onChange={set('place')} /></div>
+            <div className="f"><label htmlFor="e_place">Place</label>
+              {placesReady ? (
+                <>
+                  <Combo id="e_place" free options={placeOptions} text={f.place} onText={(t) => setF((p) => ({ ...p, place: t }))} placeholder="Type to search places" />
+                  {newPlace && <div className="note">New place: <b>{placeN}</b> will be added to the place list.</div>}
+                </>
+              ) : (
+                <input id="e_place" placeholder="e.g. Line 2, Packing hall" value={f.place} onChange={set('place')} />
+              )}
+            </div>
           </>
         )}
         <div className="f full"><label htmlFor="e_note">Remarks</label><input id="e_note" value={f.note} onChange={set('note')} /></div>

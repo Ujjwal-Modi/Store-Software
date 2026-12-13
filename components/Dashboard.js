@@ -9,7 +9,7 @@ import DateRange from './DateRange';
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-export default function Dashboard({ stock, indents, version, onLow, onCritical, onIndents, say }) {
+export default function Dashboard({ stock, indents, version, onLow, onCritical, onIndents, onProduct, onPlant, say }) {
   const [[from, to], setRange] = useState(() => { const t = ymd(new Date()); return [addDays(t, -6), t]; });
   const [firstDay, setFirstDay] = useState(null); // date of the first stock entry, for "All"
   const [data, setData] = useState(null);
@@ -106,8 +106,10 @@ export default function Dashboard({ stock, indents, version, onLow, onCritical, 
               <ol className="rank">
                 {view.moving.map((m) => (
                   <li key={m.code}>
-                    <div className="rt"><b>{m.name}</b><span>{fmt(m.qty)} {m.unit} · {m.n} issue{m.n > 1 ? 's' : ''}</span></div>
-                    <div className="track"><div className="fill out" style={{ width: `${(m.qty / movMax) * 100}%` }} /></div>
+                    <button type="button" className="rankbtn" onClick={() => onProduct?.(m.code)} title={'Open ' + m.name}>
+                      <div className="rt"><b>{m.name}</b><span>{fmt(m.qty)} {m.unit} · {m.n} issue{m.n > 1 ? 's' : ''}</span></div>
+                      <div className="track"><div className="fill out" style={{ width: `${(m.qty / movMax) * 100}%` }} /></div>
+                    </button>
                   </li>
                 ))}
               </ol>
@@ -120,8 +122,17 @@ export default function Dashboard({ stock, indents, version, onLow, onCritical, 
               <ol className="rank">
                 {view.plantList.map((p) => (
                   <li key={p.name}>
-                    <div className="rt"><b>{p.name}</b><span>{rs(p.value)} · {p.n} issue{p.n === 1 ? '' : 's'}</span></div>
-                    <div className="track"><div className="fill ink" style={{ width: `${(p.value / plantMax) * 100}%` }} /></div>
+                    {p.name === 'Not given' ? (
+                      <div className="rankbtn static">
+                        <div className="rt"><b>{p.name}</b><span>{rs(p.value)} · {p.n} issue{p.n === 1 ? '' : 's'}</span></div>
+                        <div className="track"><div className="fill ink" style={{ width: `${(p.value / plantMax) * 100}%` }} /></div>
+                      </div>
+                    ) : (
+                      <button type="button" className="rankbtn" onClick={() => onPlant?.(p.name, [from, to])} title={'Open ' + p.name}>
+                        <div className="rt"><b>{p.name}</b><span>{rs(p.value)} · {p.n} issue{p.n === 1 ? '' : 's'}</span></div>
+                        <div className="track"><div className="fill ink" style={{ width: `${(p.value / plantMax) * 100}%` }} /></div>
+                      </button>
+                    )}
                   </li>
                 ))}
               </ol>
