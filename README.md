@@ -235,7 +235,7 @@ components/People.js             People register: list, designation filter, pers
 components/GatePasses.js         Gate passes list and details (items out, stock IN against each gate pass)
 components/Indents.js            create indents, pending / completed / error lists, requirement file
 lib/pdf.js                       Requirement file and Gate pass PDFs
-lib/gatepassSlip.js              Gate pass slip for the 3-inch (76 mm) roll printer
+lib/gatepassSlip.js              Gate pass slip for the 3-inch roll printer (72 mm print width)
 components/CameraScanner.js      live camera barcode scanning
 components/AdminUsers.js         Manage users screen (admins only)
 lib/supabase.js                  database connection (browser)
