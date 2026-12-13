@@ -692,7 +692,6 @@ export default function Register({ session }) {
                     onKeyDown={onScanKey}
                     onFocus={() => setSOpen(true)}
                     onBlur={() => setTimeout(() => setSOpen(false), 150)} />
-                  <button type="submit" className="enterbtn">Enter ↵</button>
                   {sOpen && scanMatches.length > 0 && (
                     <ul id="scanlist" className="drop scandrop" role="listbox" aria-label="Matching products">
                       {scanMatches.map((i, k) => (
@@ -771,7 +770,6 @@ export default function Register({ session }) {
                     </table>
                   </div>
                 )}
-              <p className="note">Only the entries you saved since signing in on this tab. Use the <b>Movement log</b> tab for all entries, gate passes and corrections.</p>
             </div>
           </section>
         </>

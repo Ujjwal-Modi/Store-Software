@@ -145,7 +145,7 @@ export default function BarcodeGen({ stock = [], say }) {
                 </div>
                 {err ? <p className="note warn">{err}</p>
                   : existing ? <p className="note">Already used for <b>{existing.name}</b>. Printing it again is fine, for example to re-label the rack.</p>
-                  : <p className="note">Generate makes a random 13-digit number that no product uses yet.</p>}
+                  : null}
               </div>
               <div className="f full">
                 <label htmlFor="bc_name">Product name</label>
@@ -159,7 +159,6 @@ export default function BarcodeGen({ stock = [], say }) {
           </div>
 
           <div className="bcprev">
-            <div className="k">Preview (3-inch label, actual size on most screens)</div>
             <div className="bclabel">
               {ok ? (
                 <>
