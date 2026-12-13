@@ -156,9 +156,6 @@ export default function BarcodeGen({ stock = [], say }) {
               <button type="button" className="primary" disabled={!ok} onClick={() => printLabels(v, nm)}>🖨 Print</button>
               <button type="button" disabled={!ok} onClick={() => { downloadPng(v, nm); say?.('Label downloaded'); }}>Download</button>
             </div>
-            <p className="note" style={{ marginTop: 12 }}>
-              In the print window choose the 3-inch printer, paper size <b>Label 72x32</b> (or 72 × 297 mm, which leaves blank paper after the label), <b>Margins: None</b> and <b>Scale: 100</b> (not “Fit to page”), so the barcode prints exactly 5 cm wide.
-            </p>
           </div>
 
           <div className="bcprev">
