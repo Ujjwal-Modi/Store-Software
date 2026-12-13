@@ -179,7 +179,7 @@ The item now appears under **All products**.
 | Switch opening stock off / on | Admin: **Manage users** → **Opening stock entry** → **Switch OFF**. The option disappears for everyone; entries already made stay. Switch it back **ON** any time, e.g. for a newly found rack. |
 | Goods issued | **Stock OUT** → scan → quantity → **Issued to**: type and pick the person from the list (their designation fills in) → **plant name** (list), **place** → Save. Issued to and designation are compulsory. A name not in the list is added to **People** with the designation typed. Changing the designation of a picked person updates it in People; correcting the picked person's name renames them everywhere (or click **Add as a new person instead**). |
 | See people | **People** → search by name → filter by **designation** → click a person to see their details, a chart of stock issued and stock returned by date, and their full stock OUT / returned log. Admins can click **Edit details** to change the name, designation or note. |
-| Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass (PDF)**. Click a GP number in the log to download it again. |
+| Gate pass | After the stock OUT entries are saved, tick them in the **Movement log** (or **Select today's OUT entries**) → **Create gate pass**. It opens the print window for the **3-inch roll printer** and also downloads the A4 PDF. Click a GP number in the log to download the PDF again, or 🖨 next to it to print the 3-inch slip again (also **Gate passes** → open one → **Print gate pass (3-inch)**). In the print window pick the roll printer, set **Margins: None** and **Scale: 100%**. |
 | Wrong indent | Admin clicks **Cancel** on a pending indent. |
 | Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock, category or rack → click a product for its details and history |
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
@@ -235,6 +235,7 @@ components/People.js             People register: list, designation filter, pers
 components/GatePasses.js         Gate passes list and details (items out, stock IN against each gate pass)
 components/Indents.js            create indents, pending / completed / error lists, requirement file
 lib/pdf.js                       Requirement file and Gate pass PDFs
+lib/gatepassSlip.js              Gate pass slip for the 3-inch (76 mm) roll printer
 components/CameraScanner.js      live camera barcode scanning
 components/AdminUsers.js         Manage users screen (admins only)
 lib/supabase.js                  database connection (browser)

@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { fetchAll } from '@/lib/fetchAll';
 import { fmt, rs, when, startOfToday, downloadCsv, typeLabel, typePill } from '@/lib/format';
 import { gatePassPdf } from '@/lib/pdf';
+import { printGatePassSlip } from '@/lib/gatepassSlip';
 import EntryForm from './EntryForm';
 import CameraScanner from './CameraScanner';
 import AdminUsers from './AdminUsers';
@@ -401,14 +402,17 @@ export default function Register({ session }) {
     const t = startOfToday();
     setGpSel(new Set(moves.filter((m) => m.type === 'out' && !gpOf(m) && new Date(m.created_at) >= t).map((m) => m.id)));
   }
-  async function printGatePass(id) {
+  // how: 'pdf' = A4 PDF download, 'slip' = print on the 3-inch roll printer
+  async function printGatePass(id, how = 'pdf') {
     const { data, error } = await supabase.from('gate_pass_items')
       .select('movement_id, gate_passes(*), movements(code, qty, party, designation, plant, place, note, created_at, items(name, unit))')
       .eq('gate_pass_id', id);
     if (error || !data?.length) return say('Could not load the gate pass: ' + (error?.message || 'not found'), true);
     const lines = data.map((r) => r.movements).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-    try { await gatePassPdf(data[0].gate_passes, lines, myName); }
-    catch (e) { say('Could not make the PDF: ' + e.message, true); }
+    try {
+      if (how === 'slip') await printGatePassSlip(data[0].gate_passes, lines, myName);
+      else await gatePassPdf(data[0].gate_passes, lines, myName);
+    } catch (e) { say((how === 'slip' ? 'Could not print the gate pass: ' : 'Could not make the PDF: ') + e.message, true); }
   }
   async function createGatePass() {
     if (!gpSel.size) return;
@@ -421,7 +425,8 @@ export default function Register({ session }) {
     setGpNote('');
     say(`Gate pass ${gp.gp_no} created`);
     afterChange(['gp', 'log']);
-    printGatePass(gp.id);
+    await printGatePass(gp.id, 'slip');   // 3-inch roll printer
+    printGatePass(gp.id);                 // and the A4 PDF copy
   }
 
   // Phones: keep the active section tab in view in the scrolling tab strip
@@ -601,7 +606,7 @@ export default function Register({ session }) {
                     <>
                       <b>{gpSel.size} stock OUT {gpSel.size > 1 ? 'entries' : 'entry'} selected</b>
                       <input placeholder="Note (optional)" aria-label="Gate pass note" value={gpNote} onChange={(e) => setGpNote(e.target.value)} />
-                      <button type="button" className="primary sm out-btn" disabled={gpBusy} onClick={createGatePass}>{gpBusy ? 'Creating…' : 'Create gate pass (PDF)'}</button>
+                      <button type="button" className="primary sm out-btn" disabled={gpBusy} onClick={createGatePass}>{gpBusy ? 'Creating…' : 'Create gate pass'}</button>
                       <button type="button" className="sm" onClick={() => setGpSel(new Set())}>Clear</button>
                     </>
                   ) : (
@@ -628,7 +633,7 @@ export default function Register({ session }) {
                             <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                             <td data-l="Vendor / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
                             <td data-l="Plant / Place">{m.plant}{m.place && <div className="note">{m.place}</div>}</td>
-                            <td data-l="Invoice / Gate pass">{m.doc_no}{m.gate_pass_id && <button type="button" className="linkbtn" onClick={() => openGatePass(m.gate_pass_id)} title="Open this gate pass">{gpNo[m.gate_pass_id] || 'Gate pass'} ↗</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id)} title="Download this gate pass again">{gp.no} ⤓</button>}</td>
+                            <td data-l="Invoice / Gate pass">{m.doc_no}{m.gate_pass_id && <button type="button" className="linkbtn" onClick={() => openGatePass(m.gate_pass_id)} title="Open this gate pass">{gpNo[m.gate_pass_id] || 'Gate pass'} ↗</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id)} title="Download this gate pass again">{gp.no} ⤓</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id, 'slip')} title="Print on the 3-inch printer">🖨</button>}</td>
                             <td data-l="Rack">{m.rack_no}</td>
                             <td data-l="By">{m.profiles?.full_name}</td>
                             {isAdmin && <td><button type="button" className="sm danger" onClick={() => removeMove(m.id)}>{armed === m.id ? 'Confirm remove' : 'Remove'}</button></td>}

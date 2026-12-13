@@ -176,7 +176,8 @@ function Details({ gp, onClose, onPdf, onReceive, say }) {
       </dl>
       {gp.note && <p className="note">Note: {gp.note}</p>}
       <div className="acts">
-        <button type="button" className="primary" onClick={() => onPdf(gp.id)}>Download gate pass (PDF)</button>
+        <button type="button" className="primary" onClick={() => onPdf(gp.id, 'slip')}>🖨 Print gate pass (3-inch)</button>
+        <button type="button" onClick={() => onPdf(gp.id)}>Download gate pass (PDF)</button>
         <button type="button" onClick={exportCsv} disabled={!outs}>Download details (CSV)</button>
       </div>
 
