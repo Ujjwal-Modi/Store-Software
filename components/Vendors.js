@@ -78,7 +78,7 @@ export default function Vendors({ vendors, vendorProducts, stock, loaded, ready,
         {current && <Details key={current.id} v={current} products={byVendor[current.id] || []} stock={stock} isAdmin={isAdmin} onClose={() => setOpenId(null)} say={say} />}
 
         {!loaded ? <div className="empty">Loading vendors…</div>
-          : !vendors.length ? <div className="empty">No vendors yet. A vendor is added automatically the first time their name is entered on a <b>Stock IN</b>.</div>
+          : !vendors.length ? <div className="empty">No vendors yet.</div>
           : !list.length ? <div className="empty">No vendors match these filters.</div>
           : (
             <div className="scroll">

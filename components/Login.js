@@ -25,7 +25,6 @@ export default function Login() {
       <form onSubmit={submit}>
         <Logo big />
         <h1>Stock register</h1>
-        <p className="note">Sign in with the login your admin created for you.</p>
         <div className="f">
           <label htmlFor="email">Email</label>
           <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />

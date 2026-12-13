@@ -76,7 +76,6 @@ export default function Plants({ plants, places, people, loaded, ready, openName
               </table>
             </div>
           )}
-        <p className="note">Stock OUT is everything issued to the plant. Returned is stock received back on a gate pass from that plant.</p>
       </div>
     </section>
   );

@@ -68,7 +68,7 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
         {current && <Details item={current} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} />}
 
         {!loaded ? <div className="empty">Loading products…</div>
-          : !stock.length ? <div className="empty">No products yet. Scan a barcode in <b>Stock IN</b> to register the first one.</div>
+          : !stock.length ? <div className="empty">No products yet.</div>
           : !list.length ? <div className="empty">No products match these filters.</div>
           : (
             <table className="stack">
@@ -175,7 +175,6 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
             <div className="f"><label htmlFor="d_min">Low-stock alert at</label><input id="d_min" type="number" min="0" value={edit.min_stock} onChange={set('min_stock')} /></div>
             <div className="f"><label htmlFor="d_cost">Cost per unit (last, ₹)</label>
               <input id="d_cost" type="number" min="0" step="any" inputMode="decimal" placeholder="e.g. 125.50" value={edit.last_cost} onChange={set('last_cost')} />
-              <div className="note">Used for stock value and for valuing future Stock OUT. Entries already saved keep their cost. The next Stock IN with a cost replaces it.</div>
             </div>
             {'critical' in item && (
               <div className="f full">

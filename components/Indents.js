@@ -226,7 +226,6 @@ export default function Indents({ stock, indents, loaded, userId, isAdmin, myNam
               {selRows.length > 0 && <button type="button" className="sm" onClick={() => setSel(new Set())}>Clear</button>}
             </div>
           )}
-          {tab === 'error' && <p className="note">These indents received more than was asked for. The extra stock is already counted in the store.</p>}
 
           {!loaded ? <div className="empty">Loading indents…</div>
             : !shown.length ? <div className="empty">No {TABS.find((x) => x[0] === tab)[1].toLowerCase()} {tab === 'error' ? '' : 'indents'}.</div>

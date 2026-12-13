@@ -101,7 +101,6 @@ export default function Dashboard({ stock, indents, version, onLow, onCritical, 
         <div className="duo">
           <div className="panel">
             <h3>Most moving stock</h3>
-            <p className="note">By quantity issued, {rangeText}</p>
             {!view ? <div className="empty">Loading…</div> : !view.moving.length ? <div className="empty">No stock went out in this range.</div> : (
               <ol className="rank">
                 {view.moving.map((m) => (
@@ -117,7 +116,6 @@ export default function Dashboard({ stock, indents, version, onLow, onCritical, 
           </div>
           <div className="panel">
             <h3>Most stock out plant{topPlant ? <span className="count">{topPlant.name}</span> : null}</h3>
-            <p className="note">By value issued, {rangeText}</p>
             {!view ? <div className="empty">Loading…</div> : (
               <ol className="rank">
                 {view.plantList.map((p) => (

@@ -69,7 +69,7 @@ export default function GatePasses({ gatePasses, gpLines, loaded, ready, openId,
         {current && <Details key={current.id} gp={current} onClose={() => setOpenId(null)} onPdf={onPdf} onReceive={onReceive} say={say} />}
 
         {!loaded ? <div className="empty">Loading gate passes…</div>
-          : !gatePasses.length ? <div className="empty">No gate passes yet. Make one from the Movement log under <b>Stock entry</b>: tick the stock OUT entries, then <b>Create gate pass</b>.</div>
+          : !gatePasses.length ? <div className="empty">No gate passes yet.</div>
           : !list.length ? <div className="empty">No gate passes match these filters.</div>
           : (
             <div className="scroll">

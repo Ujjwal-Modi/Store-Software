@@ -31,7 +31,7 @@ export default function CameraScanner({ onResult, onClose }) {
         () => {}
       );
       if (cancelled) { scanner.stop().catch(() => {}); return; }
-      setMsg('Point the camera at the barcode');
+      setMsg('');
     })().catch(() => setMsg('Could not open the camera. Allow camera access in the browser, or type the barcode.'));
 
     return () => {

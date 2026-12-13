@@ -171,7 +171,6 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           Opening stock already entered{by ? ' by ' + by : ''} on {longDate(prevOpen?.created_at || item.opening_at)}: {fmt(item.opening_qty)} {item.unit}
           {prevOpen?.cost != null ? ` at ${rs(prevOpen.cost)} per unit` : ''}.
         </p>
-        <p className="note">If that count is wrong, ask an admin to remove the entry in the movement log, then enter it again. Stock that arrived after the count goes in as a normal Stock IN.</p>
         <div className="acts"><button type="button" onClick={onCancel}>Close</button></div>
       </div>
     );
@@ -301,7 +300,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
                 <Combo id="e_party" free options={vendorOptions} text={f.party} onText={(t) => setF((p) => ({ ...p, party: t }))} placeholder="Type to search vendors" />
                 {f.party.trim() && (vendorMatch
                   ? <div className="note">{fmt(vendorMatch.entries)} stock IN entries so far</div>
-                  : <div className="note"><span className="newtag">New vendor</span> will be added to the vendor register</div>)}
+                  : <div className="note"><span className="newtag">New vendor</span></div>)}
               </div>
               <div className="f"><label htmlFor="e_doc">Invoice / GRN no.</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
               <div className="f"><label htmlFor="e_cost">Cost per unit (₹) <i>*</i></label>
@@ -315,7 +314,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
                 <Combo id="e_party" free options={vendorOptions} text={f.party} onText={(t) => setF((p) => ({ ...p, party: t }))} placeholder="Type to search vendors" />
                 {f.party.trim() && (vendorMatch
                   ? <div className="note">{fmt(vendorMatch.entries)} stock IN entries so far</div>
-                  : <div className="note"><span className="newtag">New vendor</span> will be added to the vendor register</div>)}
+                  : <div className="note"><span className="newtag">New vendor</span></div>)}
               </div>
             )}
             <div className="f"><label htmlFor="e_doc">Invoice / GRN no.</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
@@ -331,7 +330,6 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
                   <button type="button" role="radio" aria-checked={f.against === 'indent'} className={f.against === 'indent' ? 'on' : ''} onClick={() => pickAgainst('indent')}>Indent</button>
                   <button type="button" role="radio" aria-checked={f.against === 'gp'} className={f.against === 'gp' ? 'on' : ''} onClick={() => pickAgainst('gp')}>Gate pass{gpOpen.length ? ` (${gpOpen.length} open)` : ''}</button>
                 </div>
-                {!f.against && <div className="note">This product is already registered, so choose an indent (new purchase) or a gate pass (goods coming back).</div>}
               </div>
             )}
 
@@ -381,7 +379,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
                 )}
                 {newPerson && (
                   <div className="note">
-                    <span className="newtag">New person</span> will be added to People with this designation
+                    <span className="newtag">New person</span>
                     {f.asNew && picked && <>{' · '}<button type="button" className="linkbtn" onClick={() => setF((p) => ({ ...p, asNew: false }))}>Rename {picked.name} instead</button></>}
                   </div>
                 )}
@@ -403,7 +401,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
               {placesReady ? (
                 <>
                   <Combo id="e_place" free options={placeOptions} text={f.place} onText={(t) => setF((p) => ({ ...p, place: t }))} placeholder="Type to search places" />
-                  {newPlace && <div className="note">New place: <b>{placeN}</b> will be added to the place list.</div>}
+                  {newPlace && <div className="note"><span className="newtag">New place</span></div>}
                 </>
               ) : (
                 <input id="e_place" placeholder="e.g. Line 2, Packing hall" value={f.place} onChange={set('place')} />

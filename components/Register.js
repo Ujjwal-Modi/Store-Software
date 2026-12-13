@@ -747,7 +747,7 @@ export default function Register({ session }) {
                 <h2>Entered this session <span className="count">{fmt(sessionMoves.length)}</span></h2>
               </div>
               {!loaded ? <div className="empty">Loading…</div>
-                : !sessionMoves.length ? <div className="empty">No entries yet in this session. Entries you save here will be listed below.</div>
+                : !sessionMoves.length ? <div className="empty">No entries yet in this session.</div>
                 : (
                   <div className="scroll">
                     <table className="stack">
@@ -871,9 +871,7 @@ export default function Register({ session }) {
                 <div className="setting">
                   <div>
                     <h3>Opening stock entry</h3>
-                    <p className="note">{openOn
-                      ? `ON: staff and admins can enter opening stock from Stock entry. ${fmt(openDone)} of ${fmt(stock.length)} products done.`
-                      : 'OFF: the Opening stock option is hidden for everyone. Entries already made stay in stock.'}</p>
+                    <p className="note">{openOn ? `ON · ${fmt(openDone)} of ${fmt(stock.length)} products done` : 'OFF'}</p>
                   </div>
                   <button type="button" className={openOn ? '' : 'primary'} disabled={openBusy} onClick={() => setOpening(!openOn)}>
                     {openBusy ? 'Saving…' : openOn ? 'Switch OFF' : 'Switch ON'}

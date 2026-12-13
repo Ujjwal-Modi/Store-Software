@@ -144,7 +144,7 @@ export default function BarcodeGen({ stock = [], say }) {
                   <button type="button" onClick={generate}>Generate</button>
                 </div>
                 {err ? <p className="note warn">{err}</p>
-                  : existing ? <p className="note">Already used for <b>{existing.name}</b>. Printing it again is fine, for example to re-label the rack.</p>
+                  : existing ? <p className="note">Already used for <b>{existing.name}</b></p>
                   : null}
               </div>
               <div className="f full">

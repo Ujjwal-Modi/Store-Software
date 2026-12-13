@@ -64,7 +64,7 @@ export default function People({ people, loaded, ready, isAdmin, openId, setOpen
         {current && <Details key={current.id} p={current} isAdmin={isAdmin} onClose={() => setOpenId(null)} onGatePass={onGatePass} say={say} />}
 
         {!loaded ? <div className="empty">Loading people…</div>
-          : !people.length ? <div className="empty">No people yet. A person is added automatically the first time their name is entered as <b>Issued to</b> on a Stock OUT.</div>
+          : !people.length ? <div className="empty">No people yet.</div>
           : !list.length ? <div className="empty">No people match these filters.</div>
           : (
             <div className="scroll">
@@ -190,7 +190,6 @@ function Details({ p, isAdmin, onClose, onGatePass, say }) {
             <div className="f"><label htmlFor="p_desig">Designation</label><input id="p_desig" value={edit.designation} onChange={set('designation')} /></div>
             <div className="f full"><label htmlFor="p_note">Note</label><input id="p_note" placeholder="e.g. employee code, department, phone" value={edit.note} onChange={set('note')} /></div>
           </div>
-          <p className="note">A new name shows on all of this person&apos;s stock OUT entries. Old entries keep the designation they were saved with.</p>
           <div className="acts">
             <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
             <button type="button" onClick={() => setEdit(null)}>Cancel</button>
