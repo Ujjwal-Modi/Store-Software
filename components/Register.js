@@ -76,6 +76,9 @@ export default function Register({ session }) {
   const [lf, setLf] = useState('');
   const [rf, setRf] = useState(''); // rack filter for the log
   const [armed, setArmed] = useState(null);
+  const [sq, setSq] = useState('');        // text in the scan box (barcode or product name)
+  const [sOpen, setSOpen] = useState(false); // product name list under the scan box
+  const [sHi, setSHi] = useState(-1);      // highlighted product in that list (-1 = none)
   const scanRef = useRef(null);
   const tabsRef = useRef(null);
   const toastTimer = useRef(null);
@@ -344,6 +347,53 @@ export default function Register({ session }) {
     openEntry(code);
   }
 
+  // Products whose name (or barcode / rack / category) contains every typed word
+  const scanMatches = useMemo(() => {
+    const words = sq.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length || sq.trim().length < 2) return [];
+    const hits = stock.filter((i) => {
+      const h = [i.name, i.code, i.rack_no, i.category].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => h.includes(w));
+    });
+    const first = words[0];
+    const rank = (i) => ((i.name || '').toLowerCase().startsWith(first) ? 0 : (i.name || '').toLowerCase().includes(first) ? 1 : 2);
+    return hits.sort((a, b) => rank(a) - rank(b) || (a.name || '').localeCompare(b.name || '')).slice(0, 12);
+  }, [sq, stock]);
+
+  // Matches on the product name only (barcode / rack hits don't stop a new barcode being entered)
+  const nameMatches = (t) => {
+    const words = t.toLowerCase().split(/\s+/).filter(Boolean);
+    return scanMatches.filter((i) => words.every((w) => (i.name || '').toLowerCase().includes(w)));
+  };
+
+  function clearScan() {
+    if (scanRef.current) scanRef.current.value = '';
+    setSq('');
+    setSOpen(false);
+    setSHi(-1);
+  }
+
+  function pickScan(item) {
+    clearScan();
+    if (window.matchMedia?.('(pointer: coarse)').matches) scanRef.current?.blur();
+    setPreset(null);
+    openEntry(item.code);
+  }
+
+  function onScanKey(e) {
+    if (!sOpen || !scanMatches.length) {
+      if (e.key === 'ArrowDown' && scanMatches.length) { e.preventDefault(); setSOpen(true); setSHi(0); }
+      return;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSHi((h) => Math.min(h + 1, scanMatches.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setSHi((h) => Math.max(h - 1, -1)); }
+    else if (e.key === 'Escape') { setSOpen(false); setSHi(-1); }
+  }
+
+  useEffect(() => {
+    document.getElementById('scanlist')?.querySelector('li.hi')?.scrollIntoView({ block: 'nearest' });
+  }, [sHi]);
+
   function closeEntry() {
     setCurrent(null);
     setPreset(null);
@@ -357,7 +407,21 @@ export default function Register({ session }) {
     const box = scanRef.current;
     const c = (box?.value || '').trim();
     if (!c) { box?.focus(); return; }
-    box.value = '';
+    // A product picked with the arrow keys
+    if (sOpen && sHi >= 0 && scanMatches[sHi]) { pickScan(scanMatches[sHi]); return; }
+    // Exact barcode (a scanner types the code and presses Enter)
+    const exact = byCode[c] || stock.find((i) => i.code.toLowerCase() === c.toLowerCase());
+    if (exact) { pickScan(exact); return; }
+    // Product name typed
+    const byName = nameMatches(c);
+    if (byName.length === 1) { pickScan(byName[0]); return; }
+    if (byName.length > 1) {
+      setSOpen(true); setSHi(0);
+      say(byName.length + (byName.length === 12 ? '+' : '') + ' products match "' + c + '". Pick one from the list.');
+      return;
+    }
+    // Not a known barcode or product name: treat it as a (new) barcode
+    clearScan();
     // On phones, close the keypad so the entry slip is visible
     if (window.matchMedia?.('(pointer: coarse)').matches) box.blur();
     setPreset(null);
@@ -535,11 +599,28 @@ export default function Register({ session }) {
                 </div>
               </div>
               <div className="scanrow">
-                <form className="scanbox" onSubmit={onScanSubmit} action="#" role="search" aria-label="Find product by barcode">
+                <form className="scanbox" onSubmit={onScanSubmit} action="#" role="search" aria-label="Find product by barcode or name">
                   <svg width="34" height="26" viewBox="0 0 34 26" aria-hidden="true"><g fill="currentColor"><rect x="0" width="3" height="26" /><rect x="5" width="1.5" height="26" /><rect x="9" width="3" height="26" /><rect x="14" width="1.5" height="26" /><rect x="18" width="4" height="26" /><rect x="24" width="1.5" height="26" /><rect x="28" width="2" height="26" /><rect x="32" width="2" height="26" /></g></svg>
                   <span className="modetag" aria-hidden="true" />
-                  <input ref={scanRef} type="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="go" placeholder="Scan or type barcode, then Enter" aria-label="Barcode" />
+                  <input ref={scanRef} type="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="go"
+                    placeholder="Scan barcode or type product name" aria-label="Barcode or product name"
+                    role="combobox" aria-autocomplete="list" aria-controls="scanlist" aria-expanded={sOpen && scanMatches.length > 0}
+                    onInput={(e) => { setSq(e.target.value); setSOpen(true); setSHi(-1); }}
+                    onKeyDown={onScanKey}
+                    onFocus={() => setSOpen(true)}
+                    onBlur={() => setTimeout(() => setSOpen(false), 150)} />
                   <button type="submit" className="enterbtn">Enter ↵</button>
+                  {sOpen && scanMatches.length > 0 && (
+                    <ul id="scanlist" className="drop scandrop" role="listbox" aria-label="Matching products">
+                      {scanMatches.map((i, k) => (
+                        <li key={i.code} role="option" aria-selected={k === sHi} className={k === sHi ? 'hi' : ''}
+                          onMouseDown={(e) => { e.preventDefault(); pickScan(i); }} onMouseEnter={() => setSHi(k)}>
+                          <b>{i.name}</b>
+                          <span>{i.code}{i.rack_no ? ' · Rack ' + i.rack_no : ''} · Balance {fmt(i.balance)} {i.unit || ''}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </form>
                 <button type="button" className="cambtn" onClick={() => setCamera((c) => !c)}>📷 {camera ? 'Close camera' : 'Scan with camera'}</button>
               </div>

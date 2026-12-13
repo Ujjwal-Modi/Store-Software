@@ -534,3 +534,8 @@ button, .tab, a, input[type="checkbox"] { touch-action: manipulation; -webkit-ta
   .stack td { padding-inline-start: 6.5em; }
   .stack td::before { width: 6em; margin-inline-start: -6.5em; }
 }
+
+/* Product name list under the scan box */
+.scanbox { position: relative; }
+.scanbox .scandrop { top: calc(100% + 6px); color: var(--ink); text-align: left; }
+.scanbox .scandrop b { font-size: 16px; }
