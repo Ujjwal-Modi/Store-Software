@@ -19,10 +19,10 @@ import People from './People';
 import Plants from './Plants';
 import BarcodeGen from './BarcodeGen';
 
-const MOVE_FIELDS = 'id, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
+const MOVE_FIELDS = 'id, created_by, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
 const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
 const MOVE_FIELDS9 = MOVE_FIELDS6 + ', is_opening';
-const OLD_FIELDS = 'id, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
+const OLD_FIELDS = 'id, created_by, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
 
 // Gate pass a movement is on (the link comes back as an object or a one-item list)
 const START = { view: 'dash', gp: null, vendor: null, person: null, plant: null, prod: null, prodShow: 'all' };
@@ -82,6 +82,22 @@ export default function Register({ session }) {
   const [lf, setLf] = useState('');
   const [rf, setRf] = useState(''); // rack filter for the log
   const [armed, setArmed] = useState(null);
+  // Start of this session: the newest entry number in the database when this tab signed in.
+  // Kept for this browser tab, so a page reload keeps the same session.
+  const SESSION_KEY = 'sr-session-' + session.user.id;
+  const [sessionFrom, setSessionFrom] = useState(null);
+  useEffect(() => {
+    let saved = null;
+    try { saved = sessionStorage.getItem(SESSION_KEY); } catch {}
+    if (saved != null) { setSessionFrom(Number(saved)); return; }
+    supabase.from('movements').select('id').order('id', { ascending: false }).limit(1).then(({ data, error }) => {
+      if (error) return;
+      const from = data?.[0]?.id || 0;
+      try { sessionStorage.setItem(SESSION_KEY, String(from)); } catch {}
+      setSessionFrom(from);
+    });
+  }, [SESSION_KEY]);
+  const signOut = () => { try { sessionStorage.removeItem(SESSION_KEY); } catch {} supabase.auth.signOut(); };
   const [sq, setSq] = useState('');        // text in the scan box (barcode or product name)
   const [sOpen, setSOpen] = useState(false); // product name list under the scan box
   const [sHi, setSHi] = useState(-1);      // highlighted product in that list (-1 = none)
@@ -540,13 +556,14 @@ export default function Register({ session }) {
     strip.scrollTo({ left: left - (strip.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' });
   }, [view]);
 
-  const lowCount = stock.filter((i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock)).length;
   // Update 8 adds the critical flag to products
   const critReady = loaded && (!stock.length || 'critical' in stock[0]);
   const t0 = startOfToday();
   const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0
     : lf === 'opening' ? m.is_opening : lf === 'in' ? m.type === 'in' && !m.is_opening : m.type === lf)));
   const openDone = stock.filter((i) => i.opening_qty != null).length;
+  // Entries this user saved in this session (this browser tab, since signing in)
+  const sessionMoves = sessionFrom == null ? [] : moves.filter((m) => m.created_by === userId && m.id > sessionFrom);
   const tab = (v, label) => (
     <button type="button" className={'tab' + (view === v ? ' on' : '')} aria-current={view === v ? 'page' : undefined}
       onClick={() => { setMenuOpen(false); go(v === 'products' ? { view: v, prodShow: 'all', prod: null } : { view: v }); }}>{label}</button>
@@ -561,7 +578,7 @@ export default function Register({ session }) {
           <span className="apptitle">Stock Register</span>
           <div className="who">
             <span>{profile?.full_name || session.user.email}{isAdmin ? ' · Admin' : ''}</span>
-            <button type="button" className="ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>
+            <button type="button" className="ghost" onClick={signOut}>Sign out</button>
           </div>
         </div>
       </header>
@@ -592,7 +609,7 @@ export default function Register({ session }) {
           {isAdmin && tab('users', 'Manage users')}
           <div className="drawer-foot">
             <span>{profile?.full_name || session.user.email}{isAdmin ? ' · Admin' : ''}</span>
-            <button type="button" className="ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>
+            <button type="button" className="ghost" onClick={signOut}>Sign out</button>
           </div>
         </div>
       </nav>
@@ -725,16 +742,36 @@ export default function Register({ session }) {
             </section>
           )}
 
-          <section className="band" style={{ paddingBottom: 0 }}>
-            <div className="wrap figs">
-              <div><span>Products registered</span><b>{fmt(stock.length)}</b></div>
-              <div><span>Received today (units)</span><b className="fin">{fmt(today.in)}</b>{today.opening > 0 && <small className="note">+ {fmt(today.opening)} opening stock</small>}</div>
-              <div><span>Issued today (units)</span><b className="fout">{fmt(today.out)}</b></div>
-              <div><span>Low-stock products</span><b className={lowCount ? 'low' : ''}>{fmt(lowCount)}</b></div>
-            </div>
-            <div className="wrap" style={{ marginTop: 12 }}>
-              <button type="button" className="sm" onClick={() => go({ view: 'log' })}>Movement log →</button>
-              <span className="note" style={{ marginLeft: 10 }}>See saved entries and create gate passes</span>
+          <section className="band">
+            <div className="wrap">
+              <div className="head">
+                <h2>Entered this session <span className="count">{fmt(sessionMoves.length)}</span></h2>
+              </div>
+              {!loaded ? <div className="empty">Loading…</div>
+                : !sessionMoves.length ? <div className="empty">No entries yet in this session. Entries you save here will be listed below.</div>
+                : (
+                  <div className="scroll">
+                    <table className="stack">
+                      <thead><tr><th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th></tr></thead>
+                      <tbody>
+                        {sessionMoves.map((m) => (
+                          <tr key={m.id}>
+                            <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
+                            <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
+                            <td data-l="Item">{m.items?.name || m.code}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                            <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
+                            <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
+                            <td data-l="Vendor / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
+                            <td data-l="Plant / Place">{m.plant}{m.place && <div className="note">{m.place}</div>}</td>
+                            <td data-l="Invoice / Gate pass">{m.doc_no}{gpOf(m) && <span className="note"> {gpOf(m).no}</span>}</td>
+                            <td data-l="Rack">{m.rack_no}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              <p className="note">Only the entries you saved since signing in on this tab. Use the <b>Movement log</b> tab for all entries, gate passes and corrections.</p>
             </div>
           </section>
         </>

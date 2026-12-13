@@ -47,6 +47,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before the Place list and Plants screen were added?** Also run `supabase/update-14-places.sql` once in the SQL Editor (after update 13), at a time when nobody is saving an entry. It creates the place list from the places already typed on Stock OUT and fills in the plant and place on goods already received back on gate passes. It doesn't change quantities or values.
 
+> **Set up before cost per unit became compulsory on opening stock again?** Also run `supabase/update-15-opening-cost-required.sql` once in the SQL Editor (after update 14). Opening stock then needs a cost per unit of more than 0. Entries already saved aren't changed.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -144,7 +146,7 @@ git push -u origin main
 ## PART D: First sign-in and adding staff
 
 ### Step 10: Sign in
-Open your Vercel link and sign in with the email and password from Step 4. Next to your name you should see **(admin)** and a **Manage users** button.
+Open your Vercel link and sign in with the email and password from Step 4 (the 👁 button in the password box shows what you typed). Next to your name you should see **(admin)** and a **Manage users** button.
 
 ### Step 11: Add your staff
 1. Click **Manage users**.
@@ -177,7 +179,7 @@ The item now appears under **All products**.
 | Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → type in the gate pass box and pick from the list → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
 | See vendors | **Vendors** → search by name → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to rename a vendor or add a note. |
 | See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
-| Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, cost per unit → **Save opening stock**. **Vendor name** and **Invoice / GRN no.** are optional (a new vendor name is added to the vendor register). Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent or gate pass needed. It counts in the balance and stock value, but not in the daily Stock IN figures. **All products** → filter **Opening stock entered** shows what is done. A wrong count: admin clicks **Remove** in the movement log, then enter it again. |
+| Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, **cost per unit** (compulsory, more than 0) → **Save opening stock**. **Vendor name** and **Invoice / GRN no.** are optional (a new vendor name is added to the vendor register). Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent or gate pass needed. It counts in the balance and stock value, but not in the daily Stock IN figures. **All products** → filter **Opening stock entered** shows what is done. A wrong count: admin clicks **Remove** in the movement log, then enter it again. |
 | Switch opening stock off / on | Admin: **Manage users** → **Opening stock entry** → **Switch OFF**. The option disappears for everyone; entries already made stay. Switch it back **ON** any time, e.g. for a newly found rack. |
 | Goods issued | **Stock OUT** → scan → quantity → **Issued to**: type and pick the person from the list (their designation fills in) → **plant name** (list), **place**: type and pick from the list (places already used for that plant come first) → Save. Issued to and designation are compulsory. A name not in the list is added to **People** with the designation typed. Changing the designation of a picked person updates it in People; correcting the picked person's name renames them everywhere (or click **Add as a new person instead**). A place not in the list is added to it automatically when the entry is saved. |
 | See a plant | **Plants** → click a plant to see everything issued to it and returned from it (returns on its gate passes). Filter by **place**, **person**, **product**, **OUT / returned** and **date range**. The figures, charts, By place / By person / By product tables and the log all follow the filters; click a row in those tables to filter by it. **Download details (CSV)** gives what the filters show. |
@@ -188,7 +190,7 @@ The item now appears under **All products**.
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
 | Phone/laptop camera | **Scan with camera** → allow camera access |
 | Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates, and a linked indent goes back to pending. |
-| Movement log | **Movement log** tab: every saved entry (latest 300), filter by IN / OUT / opening / today and by rack, tick stock OUT entries to create a gate pass, **Download CSV** for the full history. Also reachable from **Stock entry** → **Movement log →**. |
+| Movement log | **Movement log** tab: every saved entry (latest 300), filter by IN / OUT / opening / today and by rack, tick stock OUT entries to create a gate pass, **Download CSV** for the full history. **Stock entry** itself only lists **Entered this session**: the entries you saved since signing in on that browser tab. |
 | Menu on phones and tablets | On screens narrower than a laptop, tap **☰** at the top to open the side menu with all sections. |
 | Going back | The browser / phone **Back** button goes to the previous screen or closes the open details, instead of leaving the site. |
 | Report for Excel | **Download CSV** on All products (downloads what the filters show), on a product's history, or on the Movement log |
@@ -262,5 +264,6 @@ supabase/update-11-speed.sql             run once to make saving and loading fas
 supabase/update-12-people.sql            run once to add the People register
 supabase/update-13-opening-cost-optional.sql  run once to make cost per unit optional on opening stock
 supabase/update-14-places.sql            run once to add the Place list and the Plants screen
+supabase/update-15-opening-cost-required.sql  run once to make cost per unit compulsory on opening stock
 .env.example                     list of the 3 keys
 ```

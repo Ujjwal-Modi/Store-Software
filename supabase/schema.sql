@@ -745,7 +745,7 @@ grant execute on function public.set_item_critical(text, boolean) to authenticat
 --     one entry per product, without an indent or gate pass.
 --   * Opening stock counts in the balance and stock value, but NOT in the
 --     daily Stock IN figures or vendor reports.
---   * Cost per unit is optional (update 13). It becomes the product's last cost only
+--   * Cost per unit is compulsory (update 15). It becomes the product's last cost only
 --     if the product has no purchase cost yet.
 --   * Only admins can remove a wrong entry (same as any movement) and only
 --     admins can switch opening stock entry on or off.
@@ -818,12 +818,9 @@ begin
     if new.indent_id is not null or new.gate_pass_id is not null then
       raise exception 'Opening stock is not linked to an indent or a gate pass' using errcode = 'P0001';
     end if;
-    -- Cost per unit is optional: blank uses the product's last cost (if it has one)
-    if new.cost is not null and new.cost < 0 then
-      raise exception 'Cost per unit cannot be less than 0' using errcode = 'P0001';
-    end if;
-    if new.cost is null then
-      select last_cost into new.cost from public.items where code = new.code;
+    -- Cost per unit is compulsory on opening stock (update 15)
+    if new.cost is null or new.cost <= 0 then
+      raise exception 'Enter the cost per unit for opening stock (more than 0)' using errcode = 'P0001';
     end if;
 
     perform 1 from public.items where code = new.code for update;   -- lock this item
@@ -989,12 +986,9 @@ begin
     if new.indent_id is not null or new.gate_pass_id is not null then
       raise exception 'Opening stock is not linked to an indent or a gate pass' using errcode = 'P0001';
     end if;
-    -- Cost per unit is optional: blank uses the product's last cost (if it has one)
-    if new.cost is not null and new.cost < 0 then
-      raise exception 'Cost per unit cannot be less than 0' using errcode = 'P0001';
-    end if;
-    if new.cost is null then
-      select last_cost into new.cost from public.items where code = new.code;
+    -- Cost per unit is compulsory on opening stock (update 15)
+    if new.cost is null or new.cost <= 0 then
+      raise exception 'Enter the cost per unit for opening stock (more than 0)' using errcode = 'P0001';
     end if;
 
     perform 1 from public.items where code = new.code for update;   -- lock this item

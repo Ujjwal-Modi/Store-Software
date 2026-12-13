@@ -595,3 +595,9 @@ button, .tab, a, input[type="checkbox"] { touch-action: manipulation; -webkit-ta
 @media (min-width: 1440px) {
   .navbar .tab { padding: 0 15px; font-size: 16px; }
 }
+
+/* Login: show / hide password */
+.pwbox { position: relative; }
+.pwbox input { padding-right: 52px; }
+.pwbox .eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; min-height: 40px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
+.pwbox .eye:hover:not(:disabled), .pwbox .eye[aria-pressed="true"] { background: var(--blush); color: var(--red); }
