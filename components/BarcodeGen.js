@@ -23,7 +23,7 @@ function labelHtml(value, name) {
   return `<div class="lbl">${barsSvg(value)}<div class="val">${esc(value)}</div>${name ? `<div class="nm">${esc(name)}</div>` : ''}</div>`;
 }
 
-function printLabels(value, name, copies) {
+function printLabels(value, name) {
   const one = labelHtml(value, name);
   const doc = `<!doctype html><html><head><meta charset="utf-8"><title>Barcode ${esc(value)}</title><style>
     @page { size: ${PAGE_W}mm ${PAGE_H}mm; margin: 0; }
@@ -35,7 +35,7 @@ function printLabels(value, name, copies) {
     .lbl svg { display: block; }
     .val { font: 600 10pt/1.2 "Courier New", monospace; letter-spacing: 1px; margin-top: 1mm; }
     .nm { font: 700 10pt/1.2 Arial, Helvetica, sans-serif; width: 70mm; text-align: center; margin-top: .8mm; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
-  </style></head><body>${Array.from({ length: copies }, () => one).join('')}</body></html>`;
+  </style></head><body>${one}</body></html>`;
 
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
@@ -104,7 +104,6 @@ function downloadPng(value, name) {
 export default function BarcodeGen({ stock = [], say }) {
   const [value, setValue] = useState('');
   const [name, setName] = useState('');
-  const [copies, setCopies] = useState(1);
 
   const codes = useMemo(() => new Map(stock.map((i) => [i.code, i])), [stock]);
   const v = value.trim();
@@ -112,7 +111,6 @@ export default function BarcodeGen({ stock = [], say }) {
   const ok = !!v && validBarcode(v) && v.length <= MAX_LEN;
   const existing = v ? codes.get(v) : null;
   const err = !v ? '' : !validBarcode(v) ? 'Use only letters, numbers and normal keyboard symbols.' : v.length > MAX_LEN ? `Keep it to ${MAX_LEN} characters or fewer so it fits in 5 cm.` : '';
-  const nCopies = Math.min(100, Math.max(1, Number(copies) || 1));
 
   const generate = () => {
     let s = randomBarcode(13);
@@ -150,13 +148,9 @@ export default function BarcodeGen({ stock = [], say }) {
                 <label htmlFor="bc_name">Product name</label>
                 <input id="bc_name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Printed under the barcode" />
               </div>
-              <div className="f">
-                <label htmlFor="bc_copies">Copies</label>
-                <input id="bc_copies" type="number" inputMode="numeric" min={1} max={100} value={copies} onChange={(e) => setCopies(e.target.value)} />
-              </div>
             </div>
             <div className="acts">
-              <button type="button" className="primary" disabled={!ok} onClick={() => printLabels(v, nm, nCopies)}>🖨 Print</button>
+              <button type="button" className="primary" disabled={!ok} onClick={() => printLabels(v, nm)}>🖨 Print</button>
               <button type="button" disabled={!ok} onClick={() => { downloadPng(v, nm); say?.('Label downloaded'); }}>Download</button>
             </div>
             <p className="note" style={{ marginTop: 12 }}>
