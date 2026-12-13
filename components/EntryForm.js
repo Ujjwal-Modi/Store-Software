@@ -176,7 +176,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     const cost = f.cost.trim() === '' ? null : Number(f.cost);
     if (isIn && !f.rack_no.trim()) return setErr('Enter the rack number.');
     if (isBuy && !useGp && !(cost > 0)) return setErr('Enter the cost per unit (more than 0).');
-    if (isOpen && !(cost >= 0)) return setErr('Enter the cost per unit (0 or more).');
+    if (isOpen && cost != null && !(cost >= 0)) return setErr('Cost per unit cannot be less than 0.');
     if (mustLink && !f.against) return setErr('This product is already registered. Choose whether it comes in against an indent or a gate pass.');
     if (mustLink && f.against === 'indent' && !ind) return setErr('Choose the indent.');
     if (useGp && !gpSel) return setErr(gpOpen.length ? 'Choose the gate pass.' : 'No open gate pass has this product on it. Choose "Indent" instead.');
@@ -248,7 +248,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   return (
     <form className="slip" onSubmit={save} noValidate>
       <div className="k">{isOpen ? 'Opening stock entry' : isIn ? 'Stock IN entry' : 'Stock OUT entry'}</div>
-      {isOpen && <p className="note">Enter the quantity counted on the rack today. One entry per product; no indent needed. Vendor and invoice / GRN no. are optional.</p>}
+      {isOpen && <p className="note">Enter the quantity counted on the rack today. One entry per product; no indent needed. Vendor, invoice / GRN no. and cost per unit are optional.</p>}
       {item ? (
         <>
           <h2>{item.name}{item.critical && <span className="crittag">Critical</span>}</h2>
@@ -293,7 +293,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
                   : <div className="note"><span className="newtag">New vendor</span> will be added to the vendor register</div>)}
               </div>
               <div className="f"><label htmlFor="e_doc">Invoice / GRN no.</label><input id="e_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
-              <div className="f"><label htmlFor="e_cost">Cost per unit (₹) <i>*</i></label>
+              <div className="f"><label htmlFor="e_cost">Cost per unit (₹)</label>
                 <input id="e_cost" type="number" min="0" step="any" inputMode="decimal" placeholder={item?.last_cost != null ? 'Last: ' + rs(item.last_cost) : 'e.g. 125.50'} value={f.cost} onChange={set('cost')} />
                 {Number(f.qty) > 0 && Number(f.cost) > 0 && <div className="note">Value {rs(Number(f.qty) * Number(f.cost))}</div>}</div>
             </>) : (<>

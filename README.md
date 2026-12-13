@@ -43,6 +43,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before the People register was added?** Also run `supabase/update-12-people.sql` once in the SQL Editor (after update 11), at a time when nobody is saving an entry. It creates the people register and links your old Stock OUT entries (and goods received back on gate passes) to people using the "Issued to" names already typed.
 
+> **Set up before cost per unit became optional on opening stock?** Also run `supabase/update-13-opening-cost-optional.sql` once in the SQL Editor (after update 12). Opening stock can then be saved without a cost per unit. It doesn't touch existing data.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -251,5 +253,6 @@ supabase/update-9-opening-stock.sql      run once to add Opening stock and its o
 supabase/update-10-opening-vendor.sql    run once to add vendor and invoice / GRN no. on opening stock
 supabase/update-11-speed.sql             run once to make saving and loading faster
 supabase/update-12-people.sql            run once to add the People register
+supabase/update-13-opening-cost-optional.sql  run once to make cost per unit optional on opening stock
 .env.example                     list of the 3 keys
 ```

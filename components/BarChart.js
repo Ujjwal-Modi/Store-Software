@@ -37,7 +37,7 @@ export default function BarChart({ data, tone = 'in', label, showTotal = true })
       <div className="xax" aria-hidden="true">
         <span className="ysp" />
         <div className="xl" style={{ minWidth: data.length * 10 }}>
-          {data.map((d, k) => <span key={d.day}>{k % every === 0 ? dayLabel(d.day) : ''}</span>)}
+          {data.map((d, k) => <span key={d.day} className={k % (every * 2) === every ? 'alt' : undefined}>{k % every === 0 ? dayLabel(d.day) : ''}</span>)}
         </div>
       </div>
       {showTotal && <figcaption className="note">Total {rs(total)}</figcaption>}

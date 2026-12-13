@@ -76,6 +76,7 @@ export default function Register({ session }) {
   const [rf, setRf] = useState(''); // rack filter for the log
   const [armed, setArmed] = useState(null);
   const scanRef = useRef(null);
+  const tabsRef = useRef(null);
   const toastTimer = useRef(null);
 
   // Short message that disappears by itself (errors stay a little longer)
@@ -423,6 +424,15 @@ export default function Register({ session }) {
     printGatePass(gp.id);
   }
 
+  // Phones: keep the active section tab in view in the scrolling tab strip
+  useEffect(() => {
+    const strip = tabsRef.current;
+    const el = strip?.querySelector('.tab.on');
+    if (!el || strip.scrollWidth <= strip.clientWidth) return;
+    const left = el.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    strip.scrollTo({ left: left - (strip.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' });
+  }, [view]);
+
   const lowCount = stock.filter((i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock)).length;
   // Update 8 adds the critical flag to products
   const critReady = loaded && (!stock.length || 'critical' in stock[0]);
@@ -447,7 +457,7 @@ export default function Register({ session }) {
         </div>
       </header>
       <nav className="navbar" aria-label="Sections">
-        <div className="wrap tabs">
+        <div className="wrap tabs" ref={tabsRef}>
           {tab('dash', 'Dashboard')}
           {tab('scan', 'Stock entry')}
           {tab('barcode', 'Barcode generator')}
@@ -516,7 +526,7 @@ export default function Register({ session }) {
                 <div className="modes" role="group" aria-label="Entry type">
                   <button type="button" className={'in' + (mode === 'in' ? ' on' : '')} aria-pressed={mode === 'in'} onClick={() => { setMode('in'); scanRef.current?.focus(); }}>▼ Stock IN</button>
                   <button type="button" className={'out' + (mode === 'out' ? ' on' : '')} aria-pressed={mode === 'out'} onClick={() => { setMode('out'); scanRef.current?.focus(); }}>▲ Stock OUT</button>
-                  {openOn && <button type="button" className={'open' + (mode === 'opening' ? ' on' : '')} aria-pressed={mode === 'opening'} onClick={() => { setMode('opening'); scanRef.current?.focus(); }}>◆ Opening stock</button>}
+                  {openOn && <button type="button" className={'open' + (mode === 'opening' ? ' on' : '')} aria-pressed={mode === 'opening'} onClick={() => { setMode('opening'); scanRef.current?.focus(); }}>◆ Opening<span className="hide-sm"> stock</span></button>}
                 </div>
               </div>
               <div className="scanrow">
