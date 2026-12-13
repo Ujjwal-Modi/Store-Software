@@ -3,8 +3,11 @@
 import { useMemo, useState } from 'react';
 import { code128, randomBarcode, validBarcode } from '@/lib/barcode';
 
-// Label for a 3-inch (76 mm) thermal roll. Sizes in mm.
-const PAGE_W = 76;
+// Label for a 3-inch thermal roll (Retsol RTP-81: 80 mm paper, 72 mm print width). Sizes in mm.
+// No CSS page size is set when printing: a page size made the driver turn the
+// label sideways onto the 72 x 297 mm page. It prints on the paper picked in the
+// print window instead (best: a 72 x 32 mm "Label" paper size).
+const PAGE_W = 72;
 const PAGE_H = 32;
 const BAR_W = 50;   // barcode width asked for: 5 cm
 const BAR_H = 14;
@@ -26,7 +29,7 @@ function labelHtml(value, name) {
 function printLabels(value, name) {
   const one = labelHtml(value, name);
   const doc = `<!doctype html><html><head><meta charset="utf-8"><title>Barcode ${esc(value)}</title><style>
-    @page { size: ${PAGE_W}mm ${PAGE_H}mm; margin: 0; }
+    @page { margin: 0; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
     body { -webkit-print-color-adjust: exact; print-color-adjust: exact; font-family: Arial, Helvetica, sans-serif; color: #000; }
@@ -34,7 +37,7 @@ function printLabels(value, name) {
     .lbl:last-child { page-break-after: auto; break-after: auto; }
     .lbl svg { display: block; }
     .val { font: 600 10pt/1.2 "Courier New", monospace; letter-spacing: 1px; margin-top: 1mm; }
-    .nm { font: 700 10pt/1.2 Arial, Helvetica, sans-serif; width: 70mm; text-align: center; margin-top: .8mm; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+    .nm { font: 700 10pt/1.2 Arial, Helvetica, sans-serif; width: 68mm; text-align: center; margin-top: .8mm; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
   </style></head><body>${one}</body></html>`;
 
   const frame = document.createElement('iframe');
@@ -154,7 +157,7 @@ export default function BarcodeGen({ stock = [], say }) {
               <button type="button" disabled={!ok} onClick={() => { downloadPng(v, nm); say?.('Label downloaded'); }}>Download</button>
             </div>
             <p className="note" style={{ marginTop: 12 }}>
-              In the print window choose your 3-inch label printer, set <b>Margins: None</b> and <b>Scale: 100%</b> (turn off “Fit to page”), so the barcode prints exactly 5 cm wide.
+              In the print window choose the 3-inch printer, paper size <b>Label 72x32</b> (or 72 × 297 mm, which leaves blank paper after the label), <b>Margins: None</b> and <b>Scale: 100</b> (not “Fit to page”), so the barcode prints exactly 5 cm wide.
             </p>
           </div>
 
