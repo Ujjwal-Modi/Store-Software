@@ -841,7 +841,7 @@ export default function Register({ session }) {
       )}
 
       {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say}
-        openReady={openReady} openOn={openOn}
+        openReady={openReady} openOn={openOn} userId={userId} indents={indents} onIndentsMade={() => afterChange(['indents'])}
         openId={nav.prod} setOpenId={(c) => (c == null ? closeDetail('prod') : go({ prod: c }, 'prod'))} />}
       {view === 'barcode' && <BarcodeGen stock={stock} say={say} />}
       {view === 'gatepass' && (

@@ -603,3 +603,31 @@ button, .tab, a, input[type="checkbox"] { touch-action: manipulation; -webkit-ta
 .pwbox input { padding-right: 52px; }
 .pwbox .eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; min-height: 40px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
 .pwbox .eye:hover:not(:disabled), .pwbox .eye[aria-pressed="true"] { background: var(--blush); color: var(--red); }
+
+/* Create indent from All products */
+th.pick, td.pick { width: 44px; text-align: center; cursor: default; }
+th.pick input, td.pick input { width: 20px; height: 20px; accent-color: var(--red); cursor: pointer; }
+.modalshade { position: fixed; inset: 0; z-index: 70; background: rgba(20, 18, 18, .45); display: grid; place-items: center; padding: 16px; animation: mshade .2s ease; }
+@keyframes mshade { from { opacity: 0; } }
+.modal { background: var(--paper); border-top: 4px solid var(--red); border-radius: var(--radius); box-shadow: var(--shadow); width: min(680px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 18px 20px; }
+.modal h2 { font-size: 24px; }
+.modalbody { overflow-y: auto; margin-top: 12px; border-top: 1px solid var(--line); }
+.mlist { width: 100%; border-collapse: collapse; }
+.mlist th { text-align: left; font-size: 13px; color: var(--muted); padding: 8px 6px; position: sticky; top: 0; background: var(--paper); }
+.mlist td { padding: 8px 6px; border-top: 1px solid var(--grid); vertical-align: middle; }
+.mlist .num { text-align: right; white-space: nowrap; }
+.qtycell { display: inline-flex; gap: 6px; align-items: center; }
+.qtycell input { width: 110px; min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; text-align: right; font-size: 16px; }
+.qtycell span { min-width: 34px; text-align: left; font-size: 13px; color: var(--muted); }
+@media (max-width: 600px) {
+  .stack td.pick { width: auto; text-align: left; padding: 0 0 6px; border-top: 0; }
+  .stack td.pick + td { border-top: 0; }
+  .modalshade { padding: 0; place-items: end stretch; }
+  .modal { width: 100%; max-height: 92vh; border-radius: var(--radius) var(--radius) 0 0; padding: 14px; }
+  .mlist thead { display: none; }
+  .mlist tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--grid); }
+  .mlist td { border: 0; padding: 0; }
+  .mlist td:first-child { grid-column: 1 / -1; }
+  .mlist td.num { text-align: left; align-self: center; color: var(--muted); font-size: 13px; }
+  .mlist td.num:last-child { text-align: right; }
+}

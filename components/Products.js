@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, fmt, rs, when, longDate, downloadCsv, typeLabel, typePill } from '@/lib/format';
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false }) {
+export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false, userId, indents = [], onIndentsMade }) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState(initialShow);
   const [cat, setCat] = useState('');
   const [rack, setRack] = useState('');
+  const [sel, setSel] = useState(() => new Set());
+  const [indentOpen, setIndentOpen] = useState(false);
   const open = openId; // barcode of product whose details are open (kept by the parent so Back works)
   const setOpen = setOpenId;
 
@@ -36,6 +38,15 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
   }
 
   const current = open ? stock.find((i) => i.code === open) : null;
+
+  const selItems = stock.filter((i) => sel.has(i.code));
+  const allOn = list.length > 0 && list.every((i) => sel.has(i.code));
+  function toggle(code) {
+    setSel((s) => { const n = new Set(s); n.has(code) ? n.delete(code) : n.add(code); return n; });
+  }
+  function toggleAll() {
+    setSel((s) => { const n = new Set(s); list.forEach((i) => (allOn ? n.delete(i.code) : n.add(i.code))); return n; });
+  }
 
   return (
     <section className="band">
@@ -67,17 +78,35 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
 
         {current && <Details item={current} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} />}
 
+        {list.length > 0 && (
+          <div className="selbar">
+            <button type="button" className="sm" onClick={toggleAll}>{allOn ? 'Unselect all' : `Select all (${fmt(list.length)})`}</button>
+            {selItems.length > 0 && <span>{selItems.length} selected</span>}
+            <button type="button" className="primary sm" disabled={!selItems.length} onClick={() => setIndentOpen(true)}>Create indent</button>
+            {selItems.length > 0 && <button type="button" className="sm" onClick={() => setSel(new Set())}>Clear</button>}
+          </div>
+        )}
+
+        {indentOpen && selItems.length > 0 && (
+          <IndentModal items={selItems} indents={indents} userId={userId} say={say}
+            onClose={() => setIndentOpen(false)}
+            onDone={() => { setIndentOpen(false); setSel(new Set()); onIndentsMade?.(); }} />
+        )}
+
         {!loaded ? <div className="empty">Loading products…</div>
           : !stock.length ? <div className="empty">No products yet.</div>
           : !list.length ? <div className="empty">No products match these filters.</div>
           : (
             <table className="stack">
-              <thead><tr><th>Item</th><th>Barcode</th><th>Category</th><th>Rack no.</th><th className="num">In stock</th>{(show === 'low' || show === 'critlow') && <><th className="num">Required (alert level)</th><th className="num">Short by</th></>}</tr></thead>
+              <thead><tr><th className="pick"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={toggleAll} /></th><th>Item</th><th>Barcode</th><th>Category</th><th>Rack no.</th><th className="num">In stock</th>{(show === 'low' || show === 'critlow') && <><th className="num">Required (alert level)</th><th className="num">Short by</th></>}</tr></thead>
               <tbody>
                 {list.map((i) => (
-                  <tr key={i.code} className={'click' + (open === i.code ? ' sel' : '')} tabIndex={0}
+                  <tr key={i.code} className={'click' + (open === i.code || sel.has(i.code) ? ' sel' : '')} tabIndex={0}
                     onClick={() => { setOpen(i.code); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                    onKeyDown={(e) => e.key === 'Enter' && setOpen(i.code)}>
+                    onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setOpen(i.code)}>
+                    <td className="pick" onClick={(e) => { e.stopPropagation(); toggle(i.code); }}>
+                      <input type="checkbox" aria-label={'Select ' + i.name} checked={sel.has(i.code)} onChange={() => toggle(i.code)} onClick={(e) => e.stopPropagation()} />
+                    </td>
                     <td data-l="Item"><b>{i.name}</b>{i.critical && <span className="crittag">Critical</span>}</td>
                     <td data-l="Barcode">{i.code}</td>
                     <td data-l="Category">{i.category}</td>
@@ -96,6 +125,92 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
           )}
       </div>
     </section>
+  );
+}
+
+function IndentModal({ items, indents, userId, say, onClose, onDone }) {
+  const [qty, setQty] = useState({});
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const refs = useRef([]);
+
+  const pendingByCode = useMemo(() => {
+    const m = {};
+    for (const i of indents) if (i.status === 'pending' && i.code) (m[i.code] ||= []).push(i.indent_no);
+    return m;
+  }, [indents]);
+
+  useEffect(() => {
+    setTimeout(() => refs.current[0]?.focus(), 0);
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = ''; };
+  }, []);
+
+  useEffect(() => {
+    const esc = (e) => e.key === 'Escape' && !busy && onClose();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [busy, onClose]);
+
+  function onKey(e, k) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (k < items.length - 1) refs.current[k + 1]?.focus();
+    else save();
+  }
+
+  async function save() {
+    if (busy) return;
+    setErr('');
+    const missing = items.filter((i) => !(Number(qty[i.code]) > 0));
+    if (missing.length) {
+      setErr(`Enter a quantity for ${missing.length === 1 ? missing[0].name : missing.length + ' products'}.`);
+      refs.current[items.indexOf(missing[0])]?.focus();
+      return;
+    }
+    setBusy(true);
+    const { data, error } = await supabase.from('indents').insert(items.map((i) => ({
+      code: i.code, product_name: i.name, unit: i.unit, qty: Number(qty[i.code]), last_cost: i.last_cost ?? null, created_by: userId,
+    }))).select('id, indent_no');
+    setBusy(false);
+    if (error) return setErr('Could not create indents: ' + error.message);
+    data.sort((a, b) => a.id - b.id);
+    say(`${data.length} indent${data.length > 1 ? 's' : ''} created: ${data.map((d) => d.indent_no).join(', ')}`);
+    onDone();
+  }
+
+  return (
+    <div className="modalshade" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="ind_title">
+        <div className="details-top">
+          <h2 id="ind_title">Create indent <span className="count">{items.length} product{items.length > 1 ? 's' : ''}</span></h2>
+          <button type="button" className="sm" onClick={onClose} disabled={busy} aria-label="Close">✕</button>
+        </div>
+        <div className="modalbody">
+          <table className="mlist">
+            <thead><tr><th>Product</th><th className="num">In stock</th><th className="num">Quantity</th></tr></thead>
+            <tbody>
+              {items.map((i, k) => (
+                <tr key={i.code}>
+                  <td><b>{i.name}</b>{i.critical && <span className="crittag">Critical</span>}
+                    <div className="note">{i.code}{pendingByCode[i.code] && <span className="warn"> · pending: {pendingByCode[i.code].join(', ')}</span>}</div></td>
+                  <td className="num">{fmt(i.balance)} {i.unit}</td>
+                  <td className="num"><div className="qtycell">
+                    <input ref={(el) => (refs.current[k] = el)} type="number" min="0" step="any" inputMode="decimal" aria-label={'Quantity of ' + i.name}
+                      value={qty[i.code] ?? ''} onChange={(e) => setQty((q) => ({ ...q, [i.code]: e.target.value }))} onKeyDown={(e) => onKey(e, k)} />
+                    <span>{i.unit}</span></div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {err && <p className="err">{err}</p>}
+        <div className="acts">
+          <button type="button" className="primary" disabled={busy} onClick={save}>{busy ? 'Creating…' : `Create ${items.length} indent${items.length > 1 ? 's' : ''}`}</button>
+          <button type="button" onClick={onClose} disabled={busy}>Cancel</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
