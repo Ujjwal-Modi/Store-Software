@@ -17,6 +17,11 @@ truncate table
   public.people
 restart identity;
 
+-- Edit history (update 17)
+do $$ begin
+  truncate table public.movement_edits restart identity;
+exception when undefined_table then null; end $$;
+
 -- Opening stock entry switched back ON (update 9), so the counting can start again
 do $$ begin
   update public.app_settings set opening_stock_enabled = true;

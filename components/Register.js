@@ -18,10 +18,12 @@ import Vendors from './Vendors';
 import People from './People';
 import Plants from './Plants';
 import BarcodeGen from './BarcodeGen';
+import EditMove, { canEditMove } from './EditMove';
 
 const MOVE_FIELDS = 'id, created_by, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
 const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
 const MOVE_FIELDS9 = MOVE_FIELDS6 + ', is_opening';
+const MOVE_FIELDS17 = MOVE_FIELDS9 + ', edit_count';
 const OLD_FIELDS = 'id, created_by, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
 
 // Gate pass a movement is on (the link comes back as an object or a one-item list)
@@ -82,6 +84,7 @@ export default function Register({ session }) {
   const [lf, setLf] = useState('');
   const [rf, setRf] = useState(''); // rack filter for the log
   const [armed, setArmed] = useState(null);
+  const [editing, setEditing] = useState(null); // movement open in the edit window
   // Start of this session: the newest entry number in the database when this tab signed in.
   // Kept for this browser tab, so a page reload keeps the same session.
   const SESSION_KEY = 'sr-session-' + session.user.id;
@@ -137,10 +140,11 @@ export default function Register({ session }) {
     async log() {
       const recent = (fields) => supabase.from('movements').select(fields).order('created_at', { ascending: false }).limit(300);
       const todays = (fields) => supabase.from('movements').select(fields).gte('created_at', startOfToday().toISOString()).order('id');
-      let level = 9;
-      let [m, t] = await Promise.all([recent(MOVE_FIELDS9), fetchAll(() => todays('type, qty, is_opening'))]);
+      let level = 17;
+      let [m, t] = await Promise.all([recent(MOVE_FIELDS17), fetchAll(() => todays('type, qty, is_opening'))]);
       setTodayOpOk(!t.error);
-      // Older database (update 9 / 6 not run yet): load without the newer columns
+      // Older database (update 17 / 9 / 6 not run yet): load without the newer columns
+      if (m.error) { level = 9; m = await recent(MOVE_FIELDS9); }
       if (m.error) { level = 6; m = await recent(MOVE_FIELDS6); }
       if (t.error) t = await fetchAll(() => todays('type, qty'));
       if (m.error) { level = 4; m = await recent(MOVE_FIELDS); }
@@ -302,8 +306,9 @@ export default function Register({ session }) {
 
   // What the database supports (older databases show a "Database update needed" note)
   const needsUpdate = loaded && (!indentsOk || logLevel < 4);
+  const editReady = logLevel >= 17;
   const gpReady = !needsUpdate && logLevel >= 6;
-  const openReady = loaded && logLevel === 9 && todayOpOk && settingsOk && (!stock.length || 'opening_qty' in stock[0]);
+  const openReady = loaded && logLevel >= 9 && todayOpOk && settingsOk && (!stock.length || 'opening_qty' in stock[0]);
   const openOn = openReady && openSwitch;
 
   useEffect(() => { if (view === 'scan') scanRef.current?.focus(); }, [view]);
@@ -758,7 +763,7 @@ export default function Register({ session }) {
                           <tr key={m.id}>
                             <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                             <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
-                            <td data-l="Item">{m.items?.name || m.code}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                            <td data-l="Item">{m.items?.name || m.code}{m.edit_count > 0 && <button type="button" className="edtag" onClick={() => setEditing(m)} title="See what was changed">Edited</button>}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
                             <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                             <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                             <td data-l="Vendor / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
@@ -813,14 +818,14 @@ export default function Register({ session }) {
               : (
                 <div className="scroll">
                   <table className="stack">
-                    <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{isAdmin && <th />}</tr></thead>
+                    <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{(isAdmin || editReady) && <th />}</tr></thead>
                     <tbody>
                       {shownMoves.map((m) => { const gp = gpOf(m); return (
                         <tr key={m.id} className={gpSel.has(m.id) ? 'sel' : ''}>
                           {!needsUpdate && <td data-l="Gate pass">{m.type === 'out' && !gp && <input type="checkbox" aria-label={'Add to gate pass: ' + (m.items?.name || m.code)} checked={gpSel.has(m.id)} onChange={() => toggleGp(m.id)} />}</td>}
                           <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                           <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
-                          <td data-l="Item">{m.items?.name || m.code}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                          <td data-l="Item">{m.items?.name || m.code}{m.edit_count > 0 && <button type="button" className="edtag" onClick={() => setEditing(m)} title="See what was changed">Edited</button>}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
                           <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                           <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                           <td data-l="Vendor / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
@@ -828,7 +833,8 @@ export default function Register({ session }) {
                           <td data-l="Invoice / Gate pass">{m.doc_no}{m.gate_pass_id && <button type="button" className="linkbtn" onClick={() => openGatePass(m.gate_pass_id)} title="Open this gate pass">{gpNo[m.gate_pass_id] || 'Gate pass'} ↗</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id)} title="Download this gate pass again">{gp.no} ⤓</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id, 'slip')} title="Print on the 3-inch printer">🖨</button>}</td>
                           <td data-l="Rack">{m.rack_no}</td>
                           <td data-l="By">{m.profiles?.full_name}</td>
-                          {isAdmin && <td><button type="button" className="sm danger" onClick={() => removeMove(m.id)}>{armed === m.id ? 'Confirm remove' : 'Remove'}</button></td>}
+                          {editReady ? <td>{canEditMove(m, isAdmin, userId) && <button type="button" className="sm" onClick={() => setEditing(m)}>Edit</button>}</td>
+                            : isAdmin && <td><button type="button" className="sm danger" onClick={() => removeMove(m.id)}>{armed === m.id ? 'Confirm remove' : 'Remove'}</button></td>}
                         </tr>
                       ); })}
                     </tbody>
@@ -885,6 +891,10 @@ export default function Register({ session }) {
         </>
       )}
 
+      {editing && (
+        <EditMove move={editing} isAdmin={isAdmin} userId={userId} racks={racks} onClose={() => setEditing(null)}
+          onDone={(text) => { setEditing(null); say(text); afterChange(['stock', 'log', 'indents', 'gp', 'vendors', 'people', 'places', 'plants']); }} />
+      )}
       {toast && <div className={'toast' + (toast.bad ? ' bad' : '')} role="status" onClick={() => setToast(null)}>{toast.text}</div>}
     </div>
   );

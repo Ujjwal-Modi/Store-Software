@@ -51,6 +51,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before the indent became compulsory for new products?** Also run `supabase/update-16-indent-required.sql` once in the SQL Editor (after update 15). A new product then can't be taken in on Stock IN without an indent. It doesn't touch existing data.
 
+> **Set up before entries could be edited?** Also run `supabase/update-17-edit-movements.sql` once in the SQL Editor (after update 16). It adds **Edit** in the movement log and the edit history without touching existing data.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -182,7 +184,7 @@ The item now appears under **All products**.
 | Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → type in the gate pass box and pick from the list → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
 | See vendors | **Vendors** → search by name → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to rename a vendor or add a note. |
 | See a gate pass | **Gate passes** → search by GP number, product, person, plant or place → click one to see when and by whom it was made, every item with quantity, value, issued to, plant and place, and every Stock IN made against it with date and time. |
-| Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, **cost per unit** (compulsory, more than 0) → **Save opening stock**. **Vendor name** and **Invoice / GRN no.** are optional (a new vendor name is added to the vendor register). Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent or gate pass needed. It counts in the balance and stock value, but not in the daily Stock IN figures. **All products** → filter **Opening stock entered** shows what is done. A wrong count: admin clicks **Remove** in the movement log, then enter it again. |
+| Opening stock (stock already in the store) | **Stock entry** → **◆ Opening stock** → scan → quantity counted, rack number, **cost per unit** (compulsory, more than 0) → **Save opening stock**. **Vendor name** and **Invoice / GRN no.** are optional (a new vendor name is added to the vendor register). Staff and admins can do this. One entry per product: a second scan shows who already entered it and when. No indent or gate pass needed. It counts in the balance and stock value, but not in the daily Stock IN figures. **All products** → filter **Opening stock entered** shows what is done. A wrong count: admin clicks **Edit** in the movement log and corrects the quantity. |
 | Switch opening stock off / on | Admin: **Manage users** → **Opening stock entry** → **Switch OFF**. The option disappears for everyone; entries already made stay. Switch it back **ON** any time, e.g. for a newly found rack. |
 | Goods issued | **Stock OUT** → scan → quantity → **Issued to**: type and pick the person from the list (their designation fills in) → **plant name** (list), **place**: type and pick from the list (places already used for that plant come first) → Save. Issued to and designation are compulsory. A name not in the list is added to **People** with the designation typed. Changing the designation of a picked person updates it in People; correcting the picked person's name renames them everywhere (or click **Add as a new person instead**). A place not in the list is added to it automatically when the entry is saved. |
 | See a plant | **Plants** → click a plant to see everything issued to it and returned from it (returns on its gate passes). Filter by **place**, **person**, **product**, **OUT / returned** and **date range**. The figures, charts, By place / By person / By product tables and the log all follow the filters; click a row in those tables to filter by it. **Download details (CSV)** gives what the filters show. |
@@ -192,7 +194,8 @@ The item now appears under **All products**.
 | Find a product | **All products** → search by name, barcode or rack → filter by in stock, out of stock, low stock, category or rack → click a product for its details and history |
 | USB/Bluetooth scanner | Click the barcode box and scan. It types the number and presses Enter. |
 | Phone/laptop camera | **Scan with camera** → allow camera access |
-| Wrong entry | Admin clicks **Remove** in the movement log. Stock recalculates, and a linked indent goes back to pending. |
+| Wrong entry | **Movement log** → **Edit** on the entry → correct it → enter the **reason** → **Save changes**. Admins can change everything except the product and IN / OUT, on any entry. Staff can change vendor / issued to, designation, plant, place, invoice, rack and remarks on their own entries for 24 hours after saving; quantity and cost need an admin. Stock, the indent and the gate pass are checked and recalculated as on a new entry. Wrong product or IN / OUT: admin clicks **Remove entry** in the same window (reason needed), then enter it again. |
+| See what was changed | An edited entry shows **EDITED** next to the product in the movement log. Click it to see every change (old → new), who made it, when and why. Removed entries are kept in the history too. |
 | Movement log | **Movement log** tab: every saved entry (latest 300), filter by IN / OUT / opening / today and by rack, tick stock OUT entries to create a gate pass, **Download CSV** for the full history. **Stock entry** itself only lists **Entered this session**: the entries you saved since signing in on that browser tab. |
 | Menu on phones and tablets | On screens narrower than a laptop, tap **☰** at the top to open the side menu with all sections. |
 | Going back | The browser / phone **Back** button goes to the previous screen or closes the open details, instead of leaving the site. |
@@ -233,6 +236,7 @@ app/page.js                      login check → main screen
 app/layout.js, app/globals.css   page shell and styles
 app/api/admin/users/             server API that creates and updates logins (uses the secret key)
 components/Login.js              sign-in screen
+components/EditMove.js           edit / remove an entry from the movement log, and its history
 components/Register.js           app bar + Stock entry screen: IN/OUT mode, scan box (barcode or product name), movement log
 components/Products.js           All products: search, filters, product details and history, CSV
 components/Logo.js               Teakay logo (public/teakay-logo.png)
@@ -269,5 +273,6 @@ supabase/update-13-opening-cost-optional.sql  run once to make cost per unit opt
 supabase/update-14-places.sql            run once to add the Place list and the Plants screen
 supabase/update-15-opening-cost-required.sql  run once to make cost per unit compulsory on opening stock
 supabase/update-16-indent-required.sql   run once to make the indent compulsory for a new product on Stock IN
+supabase/update-17-edit-movements.sql    run once to add Edit (with history) in the movement log
 .env.example                     list of the 3 keys
 ```
