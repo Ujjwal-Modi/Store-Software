@@ -717,6 +717,7 @@ export default function Register({ session }) {
                   key={current + mode + (preset?.gp || '')}
                   code={current}
                   mode={mode}
+                  racks={racks}
                   item={byCode[current]}
                   userId={userId}
                   onSaved={(msg) => { say(msg); closeEntry(); afterChange(['stock', 'log', 'indents', 'gp', 'vendors', 'people', 'places', 'plants']); }}

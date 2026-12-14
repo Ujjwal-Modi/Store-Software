@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [] }) {
   // Opening stock: stock already in the store, saved as a Stock IN marked "opening" (no indent, gate pass or vendor)
   const isOpen = mode === 'opening';
   const isIn = mode === 'in' || isOpen;
@@ -62,6 +62,9 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   }));
   // Vendors: those who supplied this product first, then everyone else
   const suppliedHere = new Set(vendorProducts.filter((v) => v.code === code).map((v) => v.vendor_id));
+  const rackOptions = [...new Set([item?.rack_no, ...racks].filter(Boolean).map((r) => String(r).trim().toUpperCase()))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .map((r) => ({ key: r, label: r }));
   const vendorOptions = [...vendors].sort((a, b) => (suppliedHere.has(b.id) - suppliedHere.has(a.id)) || a.name.localeCompare(b.name))
     .map((v) => ({ key: v.id, label: v.name, group: suppliedHere.size ? (suppliedHere.has(v.id) ? 'Supplied this product' : 'Other vendors') : undefined,
       sub: `${fmt(v.product_count)} product${Number(v.product_count) === 1 ? '' : 's'} · ${fmt(v.entries)} stock IN entries` }));
@@ -294,7 +297,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           <input id="e_qty" ref={item ? first : null} className="big" type="number" min="1" step="any" inputMode="decimal" value={f.qty} onChange={set('qty')} /></div>
         {isIn ? (
           <>
-            <div className="f"><label htmlFor="e_rack">Rack number <i>*</i></label><input id="e_rack" placeholder="e.g. R-12" value={f.rack_no} onChange={set('rack_no')} /></div>
+            <div className="f"><label htmlFor="e_rack">Rack number <i>*</i></label><Combo id="e_rack" free options={rackOptions} text={f.rack_no} onText={(t) => setF((p) => ({ ...p, rack_no: t }))} placeholder="Type or pick a rack" /></div>
             {isOpen ? (<>
               <div className="f"><label htmlFor="e_party">Vendor name</label>
                 <Combo id="e_party" free options={vendorOptions} text={f.party} onText={(t) => setF((p) => ({ ...p, party: t }))} placeholder="Type to search vendors" />
