@@ -49,6 +49,8 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before cost per unit became compulsory on opening stock again?** Also run `supabase/update-15-opening-cost-required.sql` once in the SQL Editor (after update 14). Opening stock then needs a cost per unit of more than 0. Entries already saved aren't changed.
 
+> **Set up before the indent became compulsory for new products?** Also run `supabase/update-16-indent-required.sql` once in the SQL Editor (after update 15). A new product then can't be taken in on Stock IN without an indent. It doesn't touch existing data.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -158,10 +160,11 @@ Open your Vercel link and sign in with the email and password from Step 4 (the �
 From the same screen you can also **rename** a user, **reset a password**, **change a role**, or **turn off** the login of someone who leaves. Their old entries stay in the log.
 
 ### Step 12: Your first stock entry
-1. Make sure **Stock IN** is selected.
-2. Scan a barcode, or type it and press Enter.
-3. It's a new item, so enter its name, category (Mechanical, Electrical, Stationery, Assets, General or Medical) and unit once.
-4. Enter the quantity and rack number, then click **Save**.
+1. Under **Indent**, create an indent for the product (a new product can't come in without one).
+2. Make sure **Stock IN** is selected.
+3. Scan a barcode, or type it and press Enter.
+4. It's a new item, so enter its name, category (Mechanical, Electrical, Stationery, Assets, General or Medical) and unit once.
+5. Enter the quantity, rack number and cost per unit, pick the indent, then click **Save**.
 
 The item now appears under **All products**.
 
@@ -174,7 +177,7 @@ The item now appears under **All products**.
 | See today's position | **Dashboard** (home page) → click the date button and pick a start day and an end day on the calendar (click one day twice for just that day, or **All** for everything since the first stock entry). Click **Low-stock products** or **Error indents** to open those lists. Click a product under **Most moving stock** to open its details, or a plant under **Most stock out plant** to open it on the **Plants** screen for the same dates. |
 | Need to buy something | **Indent** → type the product name and pick it from the list (its last cost fills in; anything not in the list becomes a new product) → quantity → **Add to list** → repeat → **Create indents**. Each product gets its own indent number (IND-00001…). |
 | Requirement file later | **Indent** → **Pending** → tick the indents → **Generate requirement file (PDF)** |
-| Goods arrive | **Stock IN** → scan → quantity, **rack number**, vendor, invoice, **cost per unit**, **indent** → Save. Rack number and cost per unit are compulsory (cost is not asked for gate pass returns); a new product also needs its **low-stock alert** level. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. A product that is **already registered** must come in against an **Indent** or a **Gate pass**; for a new product the indent is optional. |
+| Goods arrive | **Stock IN** → scan → quantity, **rack number**, vendor, invoice, **cost per unit**, **indent** → Save. Rack number and cost per unit are compulsory (cost is not asked for gate pass returns); a new product also needs its **low-stock alert** level. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. A product that is **already registered** must come in against an **Indent** or a **Gate pass**; a new product must come in against an **Indent**. |
 | Vendor name on Stock IN | Start typing in **Vendor name**: a list of vendors drops down (ones who supplied this product come first). Pick one, or type a new name. A new name is added to the vendor register automatically. |
 | Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → type in the gate pass box and pick from the list → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
 | See vendors | **Vendors** → search by name → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to rename a vendor or add a note. |
@@ -265,5 +268,6 @@ supabase/update-12-people.sql            run once to add the People register
 supabase/update-13-opening-cost-optional.sql  run once to make cost per unit optional on opening stock
 supabase/update-14-places.sql            run once to add the Place list and the Plants screen
 supabase/update-15-opening-cost-required.sql  run once to make cost per unit compulsory on opening stock
+supabase/update-16-indent-required.sql   run once to make the indent compulsory for a new product on Stock IN
 .env.example                     list of the 3 keys
 ```

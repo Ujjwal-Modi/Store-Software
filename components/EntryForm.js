@@ -10,8 +10,9 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   const isOpen = mode === 'opening';
   const isIn = mode === 'in' || isOpen;
   const isBuy = mode === 'in'; // a real Stock IN (purchase or gate pass return)
-  // A registered product must come in against an indent or a gate pass (new products: indent optional)
+  // A registered product must come in against an indent or a gate pass; a new product must come in against an indent
   const mustLink = isBuy && !!item && gpReady;
+  const needIndent = isBuy && !item;
   const [f, setF] = useState({
     name: '', unit: 'pcs', category: '', min_stock: '',
     qty: '', party: '', designation: '', plant: '', place: '', doc_no: '', rack_no: item?.rack_no || '', note: '',
@@ -194,9 +195,10 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (isOpen && !(cost > 0)) return setErr('Enter the cost per unit (more than 0).');
     if (mustLink && !f.against) return setErr('This product is already registered. Choose whether it comes in against an indent or a gate pass.');
     if (mustLink && f.against === 'indent' && !ind) return setErr('Choose the indent.');
+    if (needIndent && !ind) return setErr(pendingIndents.length ? 'Choose the indent. A new product must come in against an indent.' : 'There are no pending indents. Create one under Indent first.');
     if (useGp && !gpSel) return setErr(gpOpen.length ? 'Choose the gate pass.' : 'No open gate pass has this product on it. Choose "Indent" instead.');
     if (useGp && qty > gpSel.left) return setErr(`Gate pass ${gpSel.gp_no}: only ${fmt(gpSel.left)} ${item.unit} can come back (${fmt(gpSel.line.out_qty)} went out, ${fmt(gpSel.line.in_qty)} already received).`);
-    if (useIndent && wrongIndent) return setErr(`Indent ${ind.indent_no} is for ${ind.product_name}, not this barcode. Choose another indent or "No indent".`);
+    if (useIndent && wrongIndent) return setErr(`Indent ${ind.indent_no} is for ${ind.product_name}, not this barcode. Choose another indent${needIndent || mustLink ? '' : ' or "No indent"'}.`);
     if (usePeople && !partyN) return setErr('Enter or pick the person the stock is issued to.');
     if (usePeople && !desigN) return setErr(`Enter the designation of ${partyN}.`);
     if (!isIn && !f.plant) return setErr('Choose the plant name.');
@@ -337,9 +339,9 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
             )}
 
             {(!mustLink || f.against === 'indent') && (
-              <div className={'f' + (mustLink ? ' full' : '')}><label htmlFor="e_ind">Indent{mustLink && <i> *</i>}</label>
+              <div className={'f' + (mustLink ? ' full' : '')}><label htmlFor="e_ind">Indent{(mustLink || needIndent) && <i> *</i>}</label>
                 <Combo id="e_ind" options={indentOptions} value={f.indent} onPick={pickIndent}
-                  placeholder={mustLink ? 'Type indent no. or product name' : 'No indent (type to search)'} emptyText="No pending indent matches" />
+                  placeholder={mustLink || needIndent ? 'Type indent no. or product name' : 'No indent (type to search)'} emptyText="No pending indent matches" />
                 {ind && !wrongIndent && Number(f.qty) > 0 && (
                   <div className={'note' + (Number(f.qty) > Number(ind.pending_qty) ? ' warn' : '')}>
                     {Number(f.qty) === Number(ind.pending_qty) ? 'Indent will be completed.'
@@ -348,7 +350,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
                   </div>
                 )}
                 {wrongIndent && <div className="note warn">This indent is for {ind.product_name}, not this barcode.</div>}
-                {mustLink && !pendingIndents.length && <div className="note warn">There are no pending indents. Create one under Indent first.</div>}
+                {(mustLink || needIndent) && !pendingIndents.length && <div className="note warn">There are no pending indents. Create one under Indent first.</div>}
               </div>
             )}
             </>)}
