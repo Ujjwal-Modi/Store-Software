@@ -152,13 +152,36 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
 
   const set = (k) => (e) => setEdit((p) => ({ ...p, [k]: e.target.value }));
 
+  const [copied, setCopied] = useState(false);
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(item.code);
+    } catch {
+      // Fallback for browsers that block the clipboard API (e.g. non-HTTPS)
+      const t = document.createElement('textarea');
+      t.value = item.code; document.body.appendChild(t); t.select();
+      document.execCommand('copy'); t.remove();
+    }
+    setCopied(true);
+    say('Barcode copied');
+    setTimeout(() => setCopied(false), 1500);
+  }
+
   return (
     <div className="details">
       <div className="details-top">
         <div>
           <div className="k">Product details</div>
           <h2>{item.name}</h2>
-          <div className="code">Barcode {item.code}</div>
+          <div className="code">Barcode {item.code}
+            <button type="button" className="copy" onClick={copyCode} aria-label="Copy barcode" title={copied ? 'Copied' : 'Copy barcode'}>
+              {copied ? (
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              ) : (
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+              )}
+            </button>
+          </div>
         </div>
         <button type="button" className="sm" onClick={onClose} aria-label="Close details">✕ Close</button>
       </div>
@@ -199,6 +222,7 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
             <div><dt>Category</dt><dd>{item.category || '—'}</dd></div>
             <div><dt>Rack no.</dt><dd>{item.rack_no || '—'}</dd></div>
             <div><dt>Last cost / unit</dt><dd>{item.last_cost != null ? rs(item.last_cost) : '—'}</dd></div>
+            <div><dt>In stock value</dt><dd>{item.last_cost != null ? rs(Number(item.balance) * Number(item.last_cost)) : '—'}</dd></div>
             {'critical' in item && <div><dt>Critical product</dt><dd className={item.critical ? 'low' : ''}>{item.critical ? 'Yes' : 'No'}</dd></div>}
             {openReady && <div><dt>Opening stock</dt><dd className={item.opening_qty == null ? 'txt' : ''}>{item.opening_qty == null ? 'Not entered' : `${fmt(item.opening_qty)} ${item.unit}`}</dd>{item.opening_at && <small className="note">{longDate(item.opening_at)}</small>}</div>}
             <div><dt>Low-stock alert</dt><dd>{Number(item.min_stock) > 0 ? fmt(item.min_stock) : 'Off'}</dd></div>
