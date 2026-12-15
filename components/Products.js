@@ -18,7 +18,7 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
 
   const ql = q.trim().toLowerCase();
   const list = stock.filter((i) => {
-    if (ql && !(i.name.toLowerCase().includes(ql) || i.code.toLowerCase().includes(ql) || (i.rack_no || '').toLowerCase().includes(ql))) return false;
+    if (ql && !(i.name.toLowerCase().includes(ql) || i.code.toLowerCase().includes(ql) || (i.rack_no || '').toLowerCase().includes(ql) || (i.product_code || '').toLowerCase().includes(ql))) return false;
     if (cat && i.category !== cat) return false;
     if (rack && (i.rack_no || '').trim().toUpperCase() !== rack.toUpperCase()) return false;
     if (show === 'in') return Number(i.balance) > 0;
@@ -32,8 +32,8 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
 
   function exportCsv() {
     downloadCsv(`products-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Item', 'Barcode', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
-      ...list.map((i) => [i.name, i.code, i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]),
+      ['Item', 'Barcode', 'Product code', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
+      ...list.map((i) => [i.name, i.code, i.product_code || '', i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]),
     ]);
   }
 
@@ -56,7 +56,7 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
           <button type="button" onClick={exportCsv} disabled={!list.length}>Download CSV</button>
         </div>
         <div className="filters">
-          <input type="search" placeholder="Search name, barcode or rack" aria-label="Search products" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" placeholder="Search name, barcode, product code or rack" aria-label="Search products" value={q} onChange={(e) => setQ(e.target.value)} />
           <select aria-label="Stock filter" value={show} onChange={(e) => setShow(e.target.value)}>
             <option value="all">All products</option>
             <option value="in">In stock</option>
@@ -240,21 +240,18 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
   async function saveEdit(e) {
     e.preventDefault();
     if (!edit.name.trim()) return say('Item name can’t be empty.', true);
-    const costTxt = String(edit.last_cost ?? '').trim();
-    const cost = costTxt === '' ? null : Number(costTxt);
-    if (cost !== null && (!Number.isFinite(cost) || cost < 0)) return say('Cost per unit must be 0 or more.', true);
-    const costChanged = cost !== (item.last_cost != null ? Number(item.last_cost) : null);
     setBusy(true);
     const { error } = await supabase.from('items').update({
       name: edit.name.trim(), category: edit.category || null, unit: edit.unit,
       rack_no: edit.rack_no.trim().toUpperCase() || null, min_stock: Number(edit.min_stock) || 0,
       // Only sent once update 8 has added the critical column
       ...('critical' in item ? { critical: !!edit.critical } : {}),
-      ...(costChanged ? { last_cost: cost } : {}),
+      // Only sent once update 18 has added the product code column
+      ...('product_code' in item ? { product_code: edit.product_code.trim() || null } : {}),
     }).eq('code', item.code);
     setBusy(false);
     if (error) return say('Could not update: ' + error.message, true);
-    say(costChanged ? `Product details updated · Cost per unit now ${cost === null ? 'not set' : rs(cost)}` : 'Product details updated');
+    say('Product details updated');
     setEdit(null);
   }
 
@@ -311,9 +308,7 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
               <select id="d_unit" value={edit.unit} onChange={set('unit')}>{[...new Set([edit.unit, ...UNITS])].map((u) => <option key={u}>{u}</option>)}</select></div>
             <div className="f"><label htmlFor="d_rack">Rack number</label><input id="d_rack" value={edit.rack_no} onChange={set('rack_no')} /></div>
             <div className="f"><label htmlFor="d_min">Low-stock alert at</label><input id="d_min" type="number" min="0" value={edit.min_stock} onChange={set('min_stock')} /></div>
-            <div className="f"><label htmlFor="d_cost">Cost per unit (last, ₹)</label>
-              <input id="d_cost" type="number" min="0" step="any" inputMode="decimal" placeholder="e.g. 125.50" value={edit.last_cost} onChange={set('last_cost')} />
-            </div>
+            {'product_code' in item && <div className="f"><label htmlFor="d_pcode">Product code</label><input id="d_pcode" value={edit.product_code} onChange={set('product_code')} /></div>}
             {'critical' in item && (
               <div className="f full">
                 <label className="chk" htmlFor="d_crit">
@@ -334,6 +329,7 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
             <div><dt>In stock</dt><dd className={isLow(item) ? 'low' : ''}>{fmt(item.balance)} {item.unit}</dd></div>
             <div><dt>Total received</dt><dd>{fmt(item.total_in)}</dd></div>
             <div><dt>Total issued</dt><dd>{fmt(item.total_out)}</dd></div>
+            {'product_code' in item && <div><dt>Product code</dt><dd>{item.product_code || '—'}</dd></div>}
             <div><dt>Category</dt><dd>{item.category || '—'}</dd></div>
             <div><dt>Rack no.</dt><dd>{item.rack_no || '—'}</dd></div>
             <div><dt>Last cost / unit</dt><dd>{item.last_cost != null ? rs(item.last_cost) : '—'}</dd></div>
@@ -347,7 +343,7 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
             <button type="button" className="primary in-btn" onClick={() => onEntry(item.code, 'in')}>▼ Stock IN</button>
             <button type="button" className="primary out-btn" onClick={() => onEntry(item.code, 'out')} disabled={Number(item.balance) <= 0}>▲ Stock OUT</button>
             {openOn && item.opening_qty == null && <button type="button" className="primary open-btn" onClick={() => onEntry(item.code, 'opening')}>◆ Opening stock</button>}
-            {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '', critical: !!item.critical, last_cost: item.last_cost != null ? String(item.last_cost) : '' })}>Edit details</button>}
+            {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '', critical: !!item.critical, product_code: item.product_code || '' })}>Edit details</button>}
             <button type="button" onClick={exportHistory} disabled={!hist?.length}>Download history</button>
           </div>
         </>

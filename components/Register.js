@@ -563,6 +563,8 @@ export default function Register({ session }) {
 
   // Update 8 adds the critical flag to products
   const critReady = loaded && (!stock.length || 'critical' in stock[0]);
+  // Update 18 adds the optional product code
+  const codeReady = loaded && (!stock.length || 'product_code' in stock[0]);
   const t0 = startOfToday();
   const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0
     : lf === 'opening' ? m.is_opening : lf === 'in' ? m.type === 'in' && !m.is_opening : m.type === lf)));
@@ -720,6 +722,7 @@ export default function Register({ session }) {
               <div className="wrap">
                 <EntryForm
                   key={current + mode + (preset?.gp || '')}
+                  codeReady={codeReady}
                   code={current}
                   mode={mode}
                   racks={racks}

@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [] }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [], codeReady = false }) {
   // Opening stock: stock already in the store, saved as a Stock IN marked "opening" (no indent, gate pass or vendor)
   const isOpen = mode === 'opening';
   const isIn = mode === 'in' || isOpen;
@@ -19,6 +19,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     cost: item?.last_cost != null ? String(item.last_cost) : '', indent: '',
     against: preset?.gp ? 'gp' : '', gp: preset?.gp ? String(preset.gp) : '',
     critical: !!item?.critical,
+    product_code: item?.product_code || '',
     personId: '', asNew: false, // Stock OUT: person picked from the people register
   });
   const [err, setErr] = useState('');
@@ -205,6 +206,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
 
     setBusy(true);
     const rack = f.rack_no.trim().toUpperCase() || null;
+    const pcode = f.product_code.trim();
     let unit = item?.unit;
     let name = item?.name;
     if (!item) {
@@ -212,6 +214,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       name = f.name.trim();
       const { error } = await supabase.from('items').insert({
         code, name, unit, category: f.category, rack_no: rack, min_stock: Number(f.min_stock) || 0, created_by: userId,
+        ...(codeReady && pcode ? { product_code: pcode } : {}),
       });
       if (error && error.code !== '23505') { setBusy(false); return setErr('Could not save the item: ' + error.message); }
     }
@@ -236,6 +239,11 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (!error && critReady && f.critical !== !!item?.critical) {
       const { error: ce } = await supabase.rpc('set_item_critical', { p_code: code, p_critical: f.critical });
       critMsg = ce ? ' · Could not update the critical mark: ' + ce.message : f.critical ? ' · Marked as critical' : ' · Critical mark removed';
+    }
+    // Product code (optional): save it when it was typed or changed on a registered product
+    if (!error && codeReady && isIn && item && pcode && pcode !== (item.product_code || '')) {
+      const { error: pe } = await supabase.rpc('set_item_product_code', { p_code: code, p_product_code: pcode });
+      critMsg += pe ? ' · Could not update the product code: ' + pe.message : ' · Product code ' + pcode + ' saved';
     }
     setBusy(false);
     if (error) {
@@ -268,7 +276,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       {item ? (
         <>
           <h2>{item.name}{item.critical && <span className="crittag">Critical</span>}</h2>
-          <div className="code">Barcode {code}{item.category ? ' · ' + item.category : ''}{item.rack_no ? ' · Rack ' + item.rack_no : ''}</div>
+          <div className="code">Barcode {code}{item.product_code ? ' · Code ' + item.product_code : ''}{item.category ? ' · ' + item.category : ''}{item.rack_no ? ' · Rack ' + item.rack_no : ''}</div>
           <div className="bal">
             <div><span className="k">In stock now</span><b className={low ? 'low' : ''}>{fmt(item.balance)} {item.unit}</b></div>
             <div><span className="k">Total received</span><b>{fmt(item.total_in)}</b></div>
@@ -300,6 +308,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
         {isIn ? (
           <>
             <div className="f"><label htmlFor="e_rack">Rack number <i>*</i></label><Combo id="e_rack" free options={rackOptions} text={f.rack_no} onText={(t) => setF((p) => ({ ...p, rack_no: t }))} placeholder="Type or pick a rack" /></div>
+            {codeReady && <div className="f"><label htmlFor="e_pcode">Product code</label><input id="e_pcode" value={f.product_code} onChange={set('product_code')} /></div>}
             {isOpen ? (<>
               <div className="f"><label htmlFor="e_party">Vendor name</label>
                 <Combo id="e_party" free options={vendorOptions} text={f.party} onText={(t) => setF((p) => ({ ...p, party: t }))} placeholder="Type to search vendors" />
