@@ -6,7 +6,10 @@ import { CATEGORIES, UNITS, fmt, rs, when, longDate, downloadCsv, typeLabel, typ
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
-export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false, userId, indents = [], onIndentsMade }) {
+// Stock value: by lot (update 20), else balance x last cost
+const stockValue = (i) => ('stock_value' in i ? Number(i.stock_value) : i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : null);
+
+export default function Products({ stock, extrasOf = {}, extraReady = false, onBarcodes, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false, lotReady = false, userId, indents = [], onIndentsMade }) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState(initialShow);
   const [cat, setCat] = useState('');
@@ -18,7 +21,7 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
 
   const ql = q.trim().toLowerCase();
   const list = stock.filter((i) => {
-    if (ql && !(i.name.toLowerCase().includes(ql) || i.code.toLowerCase().includes(ql) || (i.rack_no || '').toLowerCase().includes(ql) || (i.product_code || '').toLowerCase().includes(ql))) return false;
+    if (ql && !(i.name.toLowerCase().includes(ql) || i.code.toLowerCase().includes(ql) || (i.rack_no || '').toLowerCase().includes(ql) || (i.product_code || '').toLowerCase().includes(ql) || (extrasOf[i.code] || []).some((b) => b.toLowerCase().includes(ql)))) return false;
     if (cat && i.category !== cat) return false;
     if (rack && (i.rack_no || '').trim().toUpperCase() !== rack.toUpperCase()) return false;
     if (show === 'in') return Number(i.balance) > 0;
@@ -33,7 +36,7 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
   function exportCsv() {
     downloadCsv(`products-${new Date().toLocaleDateString('en-CA')}.csv`, [
       ['Item', 'Barcode', 'Product code', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
-      ...list.map((i) => [i.name, i.code, i.product_code || '', i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]),
+      ...list.map((i) => [i.name, i.code, i.product_code || '', i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', stockValue(i) ?? '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]),
     ]);
   }
 
@@ -76,7 +79,7 @@ export default function Products({ stock, racks = [], loaded, isAdmin, onEntry, 
           </select>
         </div>
 
-        {current && <Details item={current} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} />}
+        {current && <Details item={current} lotReady={lotReady} extras={extrasOf[current.code] || []} extraReady={extraReady} onBarcodes={onBarcodes} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} />}
 
         {list.length > 0 && (
           <div className="selbar">
@@ -214,8 +217,17 @@ function IndentModal({ items, indents, userId, say, onClose, onDone }) {
   );
 }
 
-function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, openOn = false }) {
+function Details({ item, lotReady = false, extras = [], extraReady = false, onBarcodes, isAdmin, onClose, onEntry, say, openReady = false, openOn = false }) {
   const [hist, setHist] = useState(null);
+  const [lots, setLots] = useState(null); // stock left by vendor / barcode
+
+  useEffect(() => {
+    if (!lotReady) return;
+    setLots(null);
+    supabase.from('lot_balance').select('id, created_at, vendor, barcode, is_opening, gate_pass_id, doc_no, qty, cost, left_qty')
+      .eq('code', item.code).gt('left_qty', 0).order('created_at').order('id')
+      .then(({ data, error }) => setLots(error ? [] : data));
+  }, [item.code, item.balance, item.stock_value, lotReady]);
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -263,6 +275,35 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
   }
 
   const set = (k) => (e) => setEdit((p) => ({ ...p, [k]: e.target.value }));
+
+  // Extra barcodes (same product from another company, etc.)
+  const [newCode, setNewCode] = useState('');
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [armedCode, setArmedCode] = useState(null);
+  async function addBarcode(e) {
+    e.preventDefault();
+    const b = newCode.trim();
+    if (!b) return;
+    setCodeBusy(true);
+    const { error } = await supabase.from('item_barcodes').insert({ barcode: b, code: item.code });
+    setCodeBusy(false);
+    if (error) return say(error.message, true);
+    say(`Barcode ${b} linked to ${item.name}`);
+    setNewCode('');
+    onBarcodes?.();
+  }
+  async function removeBarcode(b) {
+    if (armedCode !== b) {
+      setArmedCode(b);
+      setTimeout(() => setArmedCode((x) => (x === b ? null : x)), 4000);
+      return;
+    }
+    setArmedCode(null);
+    const { error } = await supabase.from('item_barcodes').delete().eq('barcode', b);
+    if (error) return say('Could not remove: ' + error.message, true);
+    say(`Barcode ${b} removed from ${item.name}`);
+    onBarcodes?.();
+  }
 
   const [copied, setCopied] = useState(false);
   async function copyCode() {
@@ -333,7 +374,7 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
             <div><dt>Category</dt><dd>{item.category || '—'}</dd></div>
             <div><dt>Rack no.</dt><dd>{item.rack_no || '—'}</dd></div>
             <div><dt>Last cost / unit</dt><dd>{item.last_cost != null ? rs(item.last_cost) : '—'}</dd></div>
-            <div><dt>In stock value</dt><dd>{item.last_cost != null ? rs(Number(item.balance) * Number(item.last_cost)) : '—'}</dd></div>
+            <div><dt>In stock value</dt><dd>{stockValue(item) != null ? rs(stockValue(item)) : '—'}</dd></div>
             {'critical' in item && <div><dt>Critical product</dt><dd className={item.critical ? 'low' : ''}>{item.critical ? 'Yes' : 'No'}</dd></div>}
             {openReady && <div><dt>Opening stock</dt><dd className={item.opening_qty == null ? 'txt' : ''}>{item.opening_qty == null ? 'Not entered' : `${fmt(item.opening_qty)} ${item.unit}`}</dd>{item.opening_at && <small className="note">{longDate(item.opening_at)}</small>}</div>}
             <div><dt>Low-stock alert</dt><dd>{Number(item.min_stock) > 0 ? fmt(item.min_stock) : 'Off'}</dd></div>
@@ -346,6 +387,57 @@ function Details({ item, isAdmin, onClose, onEntry, say, openReady = false, open
             {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '', critical: !!item.critical, product_code: item.product_code || '' })}>Edit details</button>}
             <button type="button" onClick={exportHistory} disabled={!hist?.length}>Download history</button>
           </div>
+        </>
+      )}
+
+      {extraReady && (
+        <>
+          <h3 className="sub">Other barcodes <span className="count">{fmt(extras.length)}</span></h3>
+          {extras.length > 0 && (
+            <ul className="xcodes">
+              {extras.map((b) => (
+                <li key={b}>
+                  <span>{b}</span>
+                  {isAdmin && (
+                    <button type="button" className={'sm' + (armedCode === b ? ' danger' : '')} onClick={() => removeBarcode(b)}>
+                      {armedCode === b ? 'Click again to remove' : 'Remove'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <form className="xadd" onSubmit={addBarcode} noValidate>
+            <input value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="Scan or type another barcode" aria-label="Another barcode"
+              autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" />
+            <button className="primary sm" disabled={codeBusy || !newCode.trim()}>{codeBusy ? 'Adding…' : 'Add barcode'}</button>
+          </form>
+        </>
+      )}
+
+      {lotReady && Number(item.balance) > 0 && (
+        <>
+          <h3 className="sub">Stock by vendor</h3>
+          {lots === null ? <div className="empty">Loading…</div> : !lots.length ? <div className="empty">No stock left in any lot.</div> : (
+            <div className="scroll hist">
+              <table className="stack">
+                <thead><tr><th>Received</th><th>Vendor</th><th>Barcode</th><th>Invoice no.</th><th className="num">Left</th><th className="num">Cost / unit</th><th className="num">Value</th></tr></thead>
+                <tbody>
+                  {lots.map((l) => (
+                    <tr key={l.id}>
+                      <td data-l="Received" style={{ whiteSpace: 'nowrap' }}>{longDate(l.created_at)}</td>
+                      <td data-l="Vendor">{l.vendor || (l.is_opening ? 'Opening stock' : l.gate_pass_id ? 'Back on gate pass' : '—')}</td>
+                      <td data-l="Barcode">{l.barcode}</td>
+                      <td data-l="Invoice no.">{l.doc_no}</td>
+                      <td data-l="Left" className="num">{fmt(l.left_qty)} {item.unit}</td>
+                      <td data-l="Cost / unit" className="num">{l.cost != null ? rs(l.cost) : '—'}</td>
+                      <td data-l="Value" className="num">{l.cost != null ? rs(Number(l.left_qty) * Number(l.cost)) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
 

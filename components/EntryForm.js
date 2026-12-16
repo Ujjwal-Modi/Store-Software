@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [], codeReady = false }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, lotReady = false, scanned = null, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [], codeReady = false }) {
   // Opening stock: stock already in the store, saved as a Stock IN marked "opening" (no indent, gate pass or vendor)
   const isOpen = mode === 'opening';
   const isIn = mode === 'in' || isOpen;
@@ -228,6 +228,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       place: isIn ? null : (placeMatch ? placeMatch.name : placeN) || null,
       cost: isIn && !useGp ? cost : null, // OUT and gate pass returns are valued at the last cost by the database
       indent_id: useIndent && ind ? ind.id : null,
+      ...(lotReady ? { scanned_barcode: scanned || code } : {}), // which barcode was scanned: decides whose stock goes out
       ...(gpReady ? { gate_pass_id: useGp ? gpSel.id : null } : {}),
       doc_no: isIn ? f.doc_no.trim() || null : null,
       rack_no: isIn ? rack : item?.rack_no || null, // OUT keeps the item's rack quietly, for the rack filter

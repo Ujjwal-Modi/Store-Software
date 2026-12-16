@@ -7,6 +7,7 @@ import { fmt, rs, when, startOfToday, downloadCsv, typeLabel, typePill } from '@
 import { gatePassPdf } from '@/lib/pdf';
 import { printGatePassSlip } from '@/lib/gatepassSlip';
 import EntryForm from './EntryForm';
+import LinkBarcode from './LinkBarcode';
 import CameraScanner from './CameraScanner';
 import AdminUsers from './AdminUsers';
 import Products from './Products';
@@ -56,6 +57,10 @@ export default function Register({ session }) {
   const [placesReady, setPlacesReady] = useState(null); // null = not loaded yet
   const [plants, setPlants] = useState([]);
   const [plantsLoaded, setPlantsLoaded] = useState(false);
+  const [extraCodes, setExtraCodes] = useState([]);   // extra barcodes: [{ barcode, code }]
+  const [extraReady, setExtraReady] = useState(null);  // null = not loaded yet, false = update 19 not run
+  const [unknown, setUnknown] = useState(null);        // scanned barcode that is not registered
+  const [scannedAs, setScannedAs] = useState(null);    // barcode actually scanned for the open entry (main or extra)
   const [plantRange, setPlantRange] = useState(null); // date range to open a plant with (from the Dashboard)
   const [logLevel, setLogLevel] = useState(9); // which database update the movement log could load with
   const [indentsOk, setIndentsOk] = useState(true);
@@ -132,9 +137,14 @@ export default function Register({ session }) {
 
   loaders.current = {
     async stock() {
-      const s = await fetchAll(() => supabase.from('stock_balance').select('*').order('name').order('code'));
+      const [s, xb] = await Promise.all([
+        fetchAll(() => supabase.from('stock_balance').select('*').order('name').order('code')),
+        fetchAll(() => supabase.from('item_barcodes').select('barcode, code').order('barcode')),
+      ]);
       if (s.error) { say('Could not load data: ' + s.error.message, true); return false; }
       setStock(s.data);
+      setExtraReady(!xb.error);
+      setExtraCodes(xb.error ? [] : xb.data);
       return true;
     },
     async log() {
@@ -288,6 +298,7 @@ export default function Register({ session }) {
       .channel('stock-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'movements' }, onMove)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, changed(['stock']))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'item_barcodes' }, changed(['stock']))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'indents' }, changed(['indents']))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_pass_items' }, changed(['gp', 'log']))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gate_passes' }, changed(['gp', 'log']))
@@ -364,6 +375,15 @@ export default function Register({ session }) {
   }, []);
 
   const byCode = useMemo(() => Object.fromEntries(stock.map((i) => [i.code, i])), [stock]);
+  // Extra barcodes: barcode (lower case) -> product, and product -> its extra barcodes
+  const byExtra = useMemo(() => Object.fromEntries(extraCodes.filter((x) => byCode[x.code]).map((x) => [x.barcode.toLowerCase(), byCode[x.code]])), [extraCodes, byCode]);
+  const extrasOf = useMemo(() => {
+    const m = {};
+    for (const x of extraCodes) (m[x.code] ||= []).push(x.barcode);
+    return m;
+  }, [extraCodes]);
+  // Product for a scanned / typed barcode (main or extra), or null
+  const findBarcode = (c) => byCode[c] || stock.find((i) => i.code.toLowerCase() === c.toLowerCase()) || byExtra[c.toLowerCase()] || null;
   const isAdmin = profile?.role === 'admin';
   const uniq = (arr) => [...new Set(arr.map((v) => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const racks = useMemo(() => uniq([...stock.map((i) => i.rack_no), ...moves.map((m) => m.rack_no)]), [stock, moves]);
@@ -377,13 +397,34 @@ export default function Register({ session }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  const openEntry = useCallback((code) => {
+  const openEntry = useCallback((code, as = null) => {
     setCurrent(code);
+    setScannedAs(as || code);
     setCamera(false);
     setTimeout(() => document.getElementById('slip')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   }, []);
 
-  const onCamResult = useCallback((code) => openEntry(code), [openEntry]);
+  // A scanned barcode: open its product, or ask whether it is a new product or another barcode of one
+  function openScanned(c) {
+    const hit = findBarcode(c);
+    if (hit) {
+      setUnknown(null);
+      const extra = extraCodes.find((x) => x.code === hit.code && x.barcode.toLowerCase() === c.toLowerCase());
+      openEntry(hit.code, extra ? extra.barcode : hit.code);
+      return;
+    }
+    if (extraReady) {
+      setCurrent(null);
+      setCamera(false);
+      setUnknown(c);
+      setTimeout(() => document.getElementById('slip')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+      return;
+    }
+    openEntry(c);
+  }
+  const scannedRef = useRef(openScanned);
+  scannedRef.current = openScanned;
+  const onCamResult = useCallback((code) => scannedRef.current(code), []);
   const closeCam = useCallback(() => setCamera(false), []);
 
   function entryFromProducts(code, m, pre = null) {
@@ -398,13 +439,13 @@ export default function Register({ session }) {
     const words = sq.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length || sq.trim().length < 2) return [];
     const hits = stock.filter((i) => {
-      const h = [i.name, i.code, i.rack_no, i.category].filter(Boolean).join(' ').toLowerCase();
+      const h = [i.name, i.code, i.rack_no, i.category, i.product_code, ...(extrasOf[i.code] || [])].filter(Boolean).join(' ').toLowerCase();
       return words.every((w) => h.includes(w));
     });
     const first = words[0];
     const rank = (i) => ((i.name || '').toLowerCase().startsWith(first) ? 0 : (i.name || '').toLowerCase().includes(first) ? 1 : 2);
     return hits.sort((a, b) => rank(a) - rank(b) || (a.name || '').localeCompare(b.name || '')).slice(0, 12);
-  }, [sq, stock]);
+  }, [sq, stock, extrasOf]);
 
   // Matches on the product name only (barcode / rack hits don't stop a new barcode being entered)
   const nameMatches = (t) => {
@@ -423,6 +464,7 @@ export default function Register({ session }) {
     clearScan();
     if (window.matchMedia?.('(pointer: coarse)').matches) scanRef.current?.blur();
     setPreset(null);
+    setUnknown(null);
     openEntry(item.code);
   }
 
@@ -442,6 +484,7 @@ export default function Register({ session }) {
 
   function closeEntry() {
     setCurrent(null);
+    setUnknown(null);
     setPreset(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(() => scanRef.current?.focus(), 300);
@@ -456,8 +499,14 @@ export default function Register({ session }) {
     // A product picked with the arrow keys
     if (sOpen && sHi >= 0 && scanMatches[sHi]) { pickScan(scanMatches[sHi]); return; }
     // Exact barcode (a scanner types the code and presses Enter)
-    const exact = byCode[c] || stock.find((i) => i.code.toLowerCase() === c.toLowerCase());
-    if (exact) { pickScan(exact); return; }
+    const exact = findBarcode(c);
+    if (exact) {
+      clearScan();
+      if (window.matchMedia?.('(pointer: coarse)').matches) box.blur();
+      setPreset(null);
+      openScanned(c);
+      return;
+    }
     // Product name typed
     const byName = nameMatches(c);
     if (byName.length === 1) { pickScan(byName[0]); return; }
@@ -471,7 +520,7 @@ export default function Register({ session }) {
     // On phones, close the keypad so the entry slip is visible
     if (window.matchMedia?.('(pointer: coarse)').matches) box.blur();
     setPreset(null);
-    openEntry(c);
+    openScanned(c);
   }
 
   async function removeMove(id) {
@@ -565,6 +614,8 @@ export default function Register({ session }) {
   const critReady = loaded && (!stock.length || 'critical' in stock[0]);
   // Update 18 adds the optional product code
   const codeReady = loaded && (!stock.length || 'product_code' in stock[0]);
+  // Update 20 adds stock value by vendor (lots)
+  const lotReady = loaded && (!stock.length || 'stock_value' in stock[0]);
   const t0 = startOfToday();
   const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0
     : lf === 'opening' ? m.is_opening : lf === 'in' ? m.type === 'in' && !m.is_opening : m.type === lf)));
@@ -657,6 +708,18 @@ export default function Register({ session }) {
         </div>
       )}
 
+      {loaded && codeReady && extraReady === false && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for more than one barcode per product: run <code>supabase/update-19-extra-barcodes.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
+      {loaded && extraReady === true && !lotReady && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for stock value by vendor: run <code>supabase/update-20-stock-by-vendor.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
       {loaded && !needsUpdate && !gpReady && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for stock IN against a gate pass: run <code>supabase/update-6-gatepass-stock-in.sql</code> in Supabase → SQL Editor, then reload this page.</div>
@@ -717,12 +780,25 @@ export default function Register({ session }) {
             </div>
           </section>
 
+          {unknown && !current && (
+            <section id="slip" className="band slipband">
+              <div className="wrap">
+                <LinkBarcode key={unknown} barcode={unknown} stock={stock} say={say}
+                  onNew={() => { const c = unknown; setUnknown(null); openEntry(c); }}
+                  onLinked={(code) => { const b = unknown; setUnknown(null); afterChange(['stock']); openEntry(code, b); }}
+                  onCancel={closeEntry} />
+              </div>
+            </section>
+          )}
+
           {current && (
             <section id="slip" className="band slipband">
               <div className="wrap">
                 <EntryForm
                   key={current + mode + (preset?.gp || '')}
                   codeReady={codeReady}
+                  lotReady={lotReady}
+                  scanned={scannedAs}
                   code={current}
                   mode={mode}
                   racks={racks}
@@ -849,8 +925,8 @@ export default function Register({ session }) {
         </section>
       )}
 
-      {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say}
-        openReady={openReady} openOn={openOn} userId={userId} indents={indents} onIndentsMade={() => afterChange(['indents'])}
+      {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} extrasOf={extrasOf} extraReady={extraReady === true} onBarcodes={() => afterChange(['stock'])} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say}
+        openReady={openReady} openOn={openOn} lotReady={lotReady} userId={userId} indents={indents} onIndentsMade={() => afterChange(['indents'])}
         openId={nav.prod} setOpenId={(c) => (c == null ? closeDetail('prod') : go({ prod: c }, 'prod'))} />}
       {view === 'barcode' && <BarcodeGen stock={stock} say={say} />}
       {view === 'gatepass' && (

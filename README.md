@@ -53,6 +53,10 @@ Setup takes about 30 minutes. Follow the steps **in order**.
 
 > **Set up before entries could be edited?** Also run `supabase/update-17-edit-movements.sql` once in the SQL Editor (after update 16). It adds **Edit** in the movement log and the edit history without touching existing data.
 
+> **Set up before a product could have more than one barcode?** Also run `supabase/update-19-extra-barcodes.sql` once in the SQL Editor (after update 18). It adds **Other barcodes** on products and the **Barcode not registered** choice on scanning, without touching existing data.
+
+> **Set up before stock was valued by vendor?** Also run `supabase/update-20-stock-by-vendor.sql` once in the SQL Editor (after update 19). It works out the lots for every entry so far. Stock quantities don't change; the value of past Stock OUT entries and gate pass returns is worked out again from the lots.
+
 ### Step 3: Turn off public sign-ups
 Go to **Authentication → Sign In / Providers** and switch **OFF** *"Allow new users to sign up"*.
 This stops strangers from creating accounts. Only admins can add users, from inside the app.
@@ -180,6 +184,8 @@ The item now appears under **All products**.
 | Need to buy something | **Indent** → type the product name and pick it from the list (its last cost fills in; anything not in the list becomes a new product) → quantity → **Add to list** → repeat → **Create indents**. Each product gets its own indent number (IND-00001…). |
 | Requirement file later | **Indent** → **Pending** → tick the indents → **Generate requirement file (PDF)** |
 | Goods arrive | **Stock IN** → scan → quantity, **rack number**, vendor, invoice, **cost per unit**, **indent** → Save. Rack number and cost per unit are compulsory (cost is not asked for gate pass returns); a new product also needs its **low-stock alert** level. Same quantity as pending: indent is **completed**. Less: stays **pending** with the rest. More: saved, and the indent moves to **Error indents**. A product that is **already registered** must come in against an **Indent** or a **Gate pass**; a new product must come in against an **Indent**. |
+| Same product, different barcode (another company) | **Stock entry** → scan the new barcode → **Another barcode of an existing product** → pick the product → **Link and continue**. The entry opens on that product, so it is received against the same **Indent** and adds to the same stock. From then on, either barcode opens the product. Or **All products** → open the product → **Other barcodes** → scan or type → **Add barcode**. Only an admin can **Remove** an extra barcode. A barcode can belong to only one product. |
+| Stock value by vendor | Every Stock IN is kept as a lot with its barcode, vendor and cost per unit. **Stock OUT** uses up the lots of the barcode that was scanned, oldest first; when those run out, the oldest other lots. **In stock value** is what is left in each lot x that lot's cost. **All products** → open a product → **Stock by vendor** shows what is left from each vendor. Goods back on a gate pass are valued at the cost they went out at. |
 | Vendor name on Stock IN | Start typing in **Vendor name**: a list of vendors drops down (ones who supplied this product come first). Pick one, or type a new name. A new name is added to the vendor register automatically. |
 | Goods come back (repair, return) | **Stock IN** → scan → **Received against: Gate pass** → type in the gate pass box and pick from the list → quantity → Save. Only gate passes that have this product on them are listed, and the total received back can't be more than what went out on that gate pass. Or open the gate pass under **Gate passes** and click **Receive back** on the item. |
 | See vendors | **Vendors** → search by name → filter by **product** (type to search) or **category** → click a vendor to see its details, every product bought from it and every Stock IN from it. Admins can click **Edit details** to rename a vendor or add a note. |
@@ -274,5 +280,9 @@ supabase/update-14-places.sql            run once to add the Place list and the 
 supabase/update-15-opening-cost-required.sql  run once to make cost per unit compulsory on opening stock
 supabase/update-16-indent-required.sql   run once to make the indent compulsory for a new product on Stock IN
 supabase/update-17-edit-movements.sql    run once to add Edit (with history) in the movement log
+supabase/update-18-product-code.sql      run once to add the optional product code
+supabase/update-19-extra-barcodes.sql    run once to allow more than one barcode per product
+supabase/update-20-stock-by-vendor.sql   run once to value stock by vendor lot (uses the scanned barcode)
+components/LinkBarcode.js        unknown barcode: new product, or another barcode of an existing product
 .env.example                     list of the 3 keys
 ```
