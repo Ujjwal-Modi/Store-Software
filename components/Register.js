@@ -19,7 +19,7 @@ import Vendors from './Vendors';
 import People from './People';
 import Plants from './Plants';
 import BarcodeGen from './BarcodeGen';
-import EditMove, { canEditMove } from './EditMove';
+import EditMove from './EditMove';
 
 const MOVE_FIELDS = 'id, created_by, code, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, indent_id, created_at, items(name, unit), profiles(full_name), indents(indent_no), gate_pass_items(gate_pass_id, gate_passes(gp_no))';
 const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
@@ -537,6 +537,13 @@ export default function Register({ session }) {
     else { say('Entry removed. Stock recalculated.'); afterChange(['stock', 'log', 'indents', 'gp', 'vendors', 'people', 'places', 'plants']); }
   }
 
+  // Movement log: clicking a row opens the entry (not when clicking its buttons / tick box, or selecting text)
+  function openLogRow(e, m) {
+    if (e.target.closest('button, a, input, select, label, .nopen')) return;
+    if (window.getSelection?.().toString()) return;
+    setEditing(m);
+  }
+
   // Entry's own rack, or the item's current rack for older entries saved without one
   function rackMatch(m) {
     if (!rf) return true;
@@ -861,10 +868,14 @@ export default function Register({ session }) {
                       <thead><tr><th>When</th><th>Type</th><th>Item</th><th>Barcode</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th></tr></thead>
                       <tbody>
                         {sessionMoves.map((m) => (
-                          <tr key={m.id}>
+                          <tr key={m.id} className={editReady ? 'click' : undefined}
+                            tabIndex={editReady ? 0 : undefined}
+                            aria-label={editReady ? 'Open entry: ' + (m.items?.name || m.code) + ', ' + when(m.created_at) : undefined}
+                            onClick={editReady ? (e) => openLogRow(e, m) : undefined}
+                            onKeyDown={editReady ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setEditing(m); } } : undefined}>
                             <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                             <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
-                            <td data-l="Item">{m.items?.name || m.code}{m.edit_count > 0 && <button type="button" className="edtag" onClick={() => setEditing(m)} title="See what was changed">Edited</button>}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                            <td data-l="Item">{m.items?.name || m.code}{m.edit_count > 0 && <span className="edtag">Edited</span>}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
                             <td data-l="Barcode" style={{ whiteSpace: 'nowrap' }}>{m.scanned_barcode || m.code}</td>
                             <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                             <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
@@ -920,14 +931,18 @@ export default function Register({ session }) {
               : (
                 <div className="scroll">
                   <table className="stack">
-                    <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th>Barcode</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{(isAdmin || editReady) && <th />}</tr></thead>
+                    <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th>Barcode</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{!editReady && isAdmin && <th />}</tr></thead>
                     <tbody>
                       {shownMoves.map((m) => { const gp = gpOf(m); return (
-                        <tr key={m.id} className={gpSel.has(m.id) ? 'sel' : ''}>
-                          {!needsUpdate && <td data-l="Gate pass">{m.type === 'out' && !gp && <input type="checkbox" aria-label={'Add to gate pass: ' + (m.items?.name || m.code)} checked={gpSel.has(m.id)} onChange={() => toggleGp(m.id)} />}</td>}
+                        <tr key={m.id} className={(gpSel.has(m.id) ? 'sel' : '') + (editReady ? ' click' : '')}
+                          tabIndex={editReady ? 0 : undefined}
+                          aria-label={editReady ? 'Open entry: ' + (m.items?.name || m.code) + ', ' + when(m.created_at) : undefined}
+                          onClick={editReady ? (e) => openLogRow(e, m) : undefined}
+                          onKeyDown={editReady ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setEditing(m); } } : undefined}>
+                          {!needsUpdate && <td data-l="Gate pass" className="nopen">{m.type === 'out' && !gp && <input type="checkbox" aria-label={'Add to gate pass: ' + (m.items?.name || m.code)} checked={gpSel.has(m.id)} onChange={() => toggleGp(m.id)} />}</td>}
                           <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                           <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
-                          <td data-l="Item">{m.items?.name || m.code}{m.edit_count > 0 && <button type="button" className="edtag" onClick={() => setEditing(m)} title="See what was changed">Edited</button>}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                          <td data-l="Item">{m.items?.name || m.code}{m.edit_count > 0 && <span className="edtag">Edited</span>}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
                           <td data-l="Barcode" style={{ whiteSpace: 'nowrap' }}>{m.scanned_barcode || m.code}</td>
                           <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                           <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
@@ -936,8 +951,7 @@ export default function Register({ session }) {
                           <td data-l="Invoice / Gate pass">{m.doc_no}{m.gate_pass_id && <button type="button" className="linkbtn" onClick={() => openGatePass(m.gate_pass_id)} title="Open this gate pass">{gpNo[m.gate_pass_id] || 'Gate pass'} ↗</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id)} title="Download this gate pass again">{gp.no} ⤓</button>}{gp && <button type="button" className="linkbtn" onClick={() => printGatePass(gp.id, 'slip')} title="Print on the 3-inch printer">🖨</button>}</td>
                           <td data-l="Rack">{m.rack_no}</td>
                           <td data-l="By">{m.profiles?.full_name}</td>
-                          {editReady ? <td>{canEditMove(m, isAdmin, userId) && <button type="button" className="sm" onClick={() => setEditing(m)}>Edit</button>}</td>
-                            : isAdmin && <td><button type="button" className="sm danger" onClick={() => removeMove(m.id)}>{armed === m.id ? 'Confirm remove' : 'Remove'}</button></td>}
+                          {!editReady && isAdmin && <td><button type="button" className="sm danger" onClick={() => removeMove(m.id)}>{armed === m.id ? 'Confirm remove' : 'Remove'}</button></td>}
                         </tr>
                       ); })}
                     </tbody>
@@ -995,7 +1009,7 @@ export default function Register({ session }) {
       )}
 
       {editing && (
-        <EditMove move={editing} isAdmin={isAdmin} userId={userId} racks={racks} onClose={() => setEditing(null)}
+        <EditMove move={editing} gpNo={gpNo} isAdmin={isAdmin} userId={userId} racks={racks} onClose={() => setEditing(null)}
           onDone={(text) => { setEditing(null); say(text); afterChange(['stock', 'log', 'indents', 'gp', 'vendors', 'people', 'places', 'plants']); }} />
       )}
       {toast && <div className={'toast' + (toast.bad ? ' bad' : '')} role="status" onClick={() => setToast(null)}>{toast.text}</div>}

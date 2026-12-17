@@ -17,7 +17,7 @@ export function canEditMove(m, isAdmin, userId) {
   return isAdmin || (m.created_by === userId && Date.now() - new Date(m.created_at).getTime() < DAY);
 }
 
-export default function EditMove({ move: m, isAdmin, userId, onClose, onDone, racks = [] }) {
+export default function EditMove({ move: m, isAdmin, userId, onClose, onDone, racks = [], gpNo = {} }) {
   const isOut = m.type === 'out';
   const isRet = m.type === 'in' && !!m.gate_pass_id;
   const canEdit = canEditMove(m, isAdmin, userId);
@@ -117,9 +117,31 @@ export default function EditMove({ move: m, isAdmin, userId, onClose, onDone, ra
   }
 
   const unit = m.items?.unit || '';
+  // Entry details shown at the top: everything for a read-only entry, only what can't be changed here when editing
+  const gpl = Array.isArray(m.gate_pass_items) ? m.gate_pass_items[0] : m.gate_pass_items;
+  const value = m.cost != null && m.qty != null ? Number(m.qty) * Number(m.cost) : null;
+  const facts = [
+    ['Barcode', m.scanned_barcode || m.code],
+    ['qty', 'Quantity', m.qty != null ? `${fmt(m.qty)} ${unit}`.trim() : ''],
+    ['cost', 'Cost per unit', m.cost != null ? rs(m.cost) : ''],
+    ['Value', value != null ? rs(value) : ''],
+    ['party', isOut ? 'Issued to' : 'Vendor', m.party],
+    ['designation', 'Designation', m.designation],
+    ['plant', 'Plant', m.plant],
+    ['place', 'Place', m.place],
+    ['doc_no', 'Invoice / GRN no.', m.doc_no],
+    ['Indent', m.indents?.indent_no],
+    ['Gate pass', gpl ? gpl.gate_passes?.gp_no || gpl.gate_pass_id : ''],
+    ['Back on gate pass', m.gate_pass_id ? gpNo[m.gate_pass_id] || m.gate_pass_id : ''],
+    ['rack_no', 'Rack', m.rack_no],
+    ['note', 'Remarks', m.note],
+  ].map((x) => (x.length === 2 ? [null, ...x] : x))
+    .filter(([k, , v]) => v != null && v !== '' && !(canEdit && k && fields.includes(k)));
+  const hasHist = hist && hist.length > 0;
+
   return (
     <div className="modalshade" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="em_title" onSubmit={save}>
+      <form className={'modal emodal' + (hasHist && canEdit ? ' wide' : '')} role="dialog" aria-modal="true" aria-labelledby="em_title" onSubmit={save}>
         <div className="details-top">
           <div>
             <h2 id="em_title">{canEdit ? 'Edit entry' : 'Entry history'}</h2>
@@ -128,8 +150,14 @@ export default function EditMove({ move: m, isAdmin, userId, onClose, onDone, ra
           <button type="button" className="sm" onClick={onClose} disabled={busy} aria-label="Close">✕</button>
         </div>
         <div className="modalbody">
+          {facts.length > 0 && (
+            <dl className="emfacts">
+              {facts.map(([k, l, v]) => <div key={l} className={k === 'note' ? 'wide' : ''}><dt>{l}</dt><dd>{v}</dd></div>)}
+            </dl>
+          )}
+          <div className={'embody' + (hasHist && canEdit ? ' two' : '')}>
           {canEdit && (
-            <div className="grid">
+            <div className="grid g3">
               {fields.includes('qty') && (
                 <div className="f"><label htmlFor="em_qty">Quantity{unit && ` (${unit})`} <i>*</i></label>
                   <input id="em_qty" type="number" min="0" step="any" inputMode="decimal" value={f.qty} onChange={set('qty')} /></div>
@@ -164,13 +192,13 @@ export default function EditMove({ move: m, isAdmin, userId, onClose, onDone, ra
               <div className="f"><label htmlFor="em_doc">Invoice / GRN no.</label><input id="em_doc" value={f.doc_no} onChange={set('doc_no')} /></div>
               <div className="f"><label htmlFor="em_rack">Rack number{m.type === 'in' && !m.is_opening && <> <i>*</i></>}</label>
                 <Combo id="em_rack" free options={rackOptions} text={f.rack_no} onText={setT('rack_no')} /></div>
-              <div className="f full"><label htmlFor="em_note">Remarks</label><input id="em_note" value={f.note} onChange={set('note')} /></div>
+              <div className="f span2"><label htmlFor="em_note">Remarks</label><input id="em_note" value={f.note} onChange={set('note')} /></div>
               <div className="f full"><label htmlFor="em_reason">Reason for change <i>*</i></label>
                 <input id="em_reason" ref={reasonRef} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
             </div>
           )}
 
-          {hist && hist.length > 0 && (
+          {hasHist && (
             <div className="ehist">
               <h3>History</h3>
               <ul>
@@ -186,6 +214,7 @@ export default function EditMove({ move: m, isAdmin, userId, onClose, onDone, ra
               </ul>
             </div>
           )}
+          </div>
         </div>
         {err && <p className="err">{err}</p>}
         <div className="acts">
