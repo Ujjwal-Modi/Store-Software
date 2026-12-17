@@ -25,6 +25,7 @@ const MOVE_FIELDS = 'id, created_by, code, type, qty, cost, party, designation, 
 const MOVE_FIELDS6 = MOVE_FIELDS + ', gate_pass_id';
 const MOVE_FIELDS9 = MOVE_FIELDS6 + ', is_opening';
 const MOVE_FIELDS17 = MOVE_FIELDS9 + ', edit_count';
+const MOVE_FIELDS20 = MOVE_FIELDS17 + ', scanned_barcode';
 const OLD_FIELDS = 'id, created_by, code, type, qty, party, designation, plant, doc_no, rack_no, note, created_at, items(name, unit), profiles(full_name)';
 
 // Gate pass a movement is on (the link comes back as an object or a one-item list)
@@ -150,8 +151,9 @@ export default function Register({ session }) {
     async log() {
       const recent = (fields) => supabase.from('movements').select(fields).order('created_at', { ascending: false }).limit(300);
       const todays = (fields) => supabase.from('movements').select(fields).gte('created_at', startOfToday().toISOString()).order('id');
-      let level = 17;
-      let [m, t] = await Promise.all([recent(MOVE_FIELDS17), fetchAll(() => todays('type, qty, is_opening'))]);
+      let level = 20;
+      let [m, t] = await Promise.all([recent(MOVE_FIELDS20), fetchAll(() => todays('type, qty, is_opening'))]);
+      if (m.error) { level = 17; m = await recent(MOVE_FIELDS17); }
       setTodayOpOk(!t.error);
       // Older database (update 17 / 9 / 6 not run yet): load without the newer columns
       if (m.error) { level = 9; m = await recent(MOVE_FIELDS9); }
@@ -542,14 +544,16 @@ export default function Register({ session }) {
   }
 
   async function exportLog() {
-    const { data, error } = await fetchAll(() => supabase.from('movements').select(openReady ? MOVE_FIELDS9 : gpReady ? MOVE_FIELDS6 : MOVE_FIELDS).order('created_at').order('id'));
+    const base = openReady ? MOVE_FIELDS9 : gpReady ? MOVE_FIELDS6 : MOVE_FIELDS;
+    let { data, error } = await fetchAll(() => supabase.from('movements').select(base + ', scanned_barcode').order('created_at').order('id'));
+    if (error) ({ data, error } = await fetchAll(() => supabase.from('movements').select(base).order('created_at').order('id')));
     if (error) return say('Export failed: ' + error.message, true);
     // Gate pass numbers for every entry received back (not only the ones in the log)
     const all = gpReady ? await fetchAll(() => supabase.from('gate_passes').select('id, gp_no').order('id')) : { data: [] };
     const gpNo = { ...gpNoLog, ...Object.fromEntries((all.data || []).map((g) => [g.id, g.gp_no])) };
     downloadCsv(`movement-log${rf ? '-rack-' + rf : ''}-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Date time', 'Type', 'Item', 'Barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Vendor / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Received back on gate pass', 'Rack no.', 'Remarks', 'Entered by'],
-      ...data.filter(rackMatch).map((m) => [when(m.created_at), typeLabel(m), m.items?.name, m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.gate_pass_id ? gpNo[m.gate_pass_id] || m.gate_pass_id : '', m.rack_no, m.note, m.profiles?.full_name]),
+      ['Date time', 'Type', 'Item', 'Barcode', 'Scanned barcode', 'Qty', 'Unit', 'Cost per unit', 'Value', 'Vendor / Issued to', 'Designation', 'Plant', 'Place', 'Invoice / GRN no.', 'Indent no.', 'Gate pass no.', 'Received back on gate pass', 'Rack no.', 'Remarks', 'Entered by'],
+      ...data.filter(rackMatch).map((m) => [when(m.created_at), typeLabel(m), m.items?.name, m.code, m.scanned_barcode || m.code, m.qty, m.items?.unit, m.cost, m.cost != null ? Number(m.qty) * Number(m.cost) : '', m.party, m.designation, m.plant, m.place, m.doc_no, m.indents?.indent_no, gpOf(m)?.no, m.gate_pass_id ? gpNo[m.gate_pass_id] || m.gate_pass_id : '', m.rack_no, m.note, m.profiles?.full_name]),
     ]);
   }
 
@@ -854,13 +858,14 @@ export default function Register({ session }) {
                 : (
                   <div className="scroll">
                     <table className="stack">
-                      <thead><tr><th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th></tr></thead>
+                      <thead><tr><th>When</th><th>Type</th><th>Item</th><th>Barcode</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th></tr></thead>
                       <tbody>
                         {sessionMoves.map((m) => (
                           <tr key={m.id}>
                             <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                             <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
                             <td data-l="Item">{m.items?.name || m.code}{m.edit_count > 0 && <button type="button" className="edtag" onClick={() => setEditing(m)} title="See what was changed">Edited</button>}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                            <td data-l="Barcode" style={{ whiteSpace: 'nowrap' }}>{m.scanned_barcode || m.code}</td>
                             <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                             <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                             <td data-l="Vendor / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>
@@ -915,7 +920,7 @@ export default function Register({ session }) {
               : (
                 <div className="scroll">
                   <table className="stack">
-                    <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{(isAdmin || editReady) && <th />}</tr></thead>
+                    <thead><tr>{!needsUpdate && <th><span className="vh">Gate pass</span></th>}<th>When</th><th>Type</th><th>Item</th><th>Barcode</th><th className="num">Qty</th><th className="num">Rate</th><th>Vendor / Issued to</th><th>Plant / Place</th><th>Invoice / Gate pass</th><th>Rack</th><th>By</th>{(isAdmin || editReady) && <th />}</tr></thead>
                     <tbody>
                       {shownMoves.map((m) => { const gp = gpOf(m); return (
                         <tr key={m.id} className={gpSel.has(m.id) ? 'sel' : ''}>
@@ -923,6 +928,7 @@ export default function Register({ session }) {
                           <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                           <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
                           <td data-l="Item">{m.items?.name || m.code}{m.edit_count > 0 && <button type="button" className="edtag" onClick={() => setEditing(m)} title="See what was changed">Edited</button>}{m.indents?.indent_no && <div className="note">Indent {m.indents.indent_no}</div>}{m.gate_pass_id && <div className="note">Back on gate pass {gpNo[m.gate_pass_id] || ''}</div>}{m.note && <div className="note">{m.note}</div>}</td>
+                          <td data-l="Barcode" style={{ whiteSpace: 'nowrap' }}>{m.scanned_barcode || m.code}</td>
                           <td data-l="Qty" className="num">{fmt(m.qty)} {m.items?.unit}</td>
                           <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                           <td data-l="Vendor / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}</td>

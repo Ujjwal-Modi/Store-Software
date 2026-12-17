@@ -422,7 +422,9 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
     setBusy(true);
     const { error } = await supabase.from('items').update({
       name: edit.name.trim(), category: edit.category || null, unit: edit.unit,
-      rack_no: edit.rack_no.trim().toUpperCase() || null, min_stock: Number(edit.min_stock) || 0,
+      min_stock: Number(edit.min_stock) || 0,
+      // Racks are kept per entry now; the single rack field is only edited on an older database
+      ...(rackReady ? {} : { rack_no: edit.rack_no.trim().toUpperCase() || null }),
       // Only sent once update 8 has added the critical column
       ...('critical' in item ? { critical: !!edit.critical } : {}),
       // Only sent once update 18 has added the product code column
@@ -514,7 +516,7 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
               <select id="d_cat" value={edit.category} onChange={set('category')}><option value="">—</option>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div className="f"><label htmlFor="d_unit">Unit</label>
               <select id="d_unit" value={edit.unit} onChange={set('unit')}>{[...new Set([edit.unit, ...UNITS])].map((u) => <option key={u}>{u}</option>)}</select></div>
-            <div className="f"><label htmlFor="d_rack">{rackReady ? 'Main rack' : 'Rack number'}</label><input id="d_rack" value={edit.rack_no} onChange={set('rack_no')} /></div>
+            {!rackReady && <div className="f"><label htmlFor="d_rack">Rack number</label><input id="d_rack" value={edit.rack_no} onChange={set('rack_no')} /></div>}
             <div className="f"><label htmlFor="d_min">Low-stock alert at</label><input id="d_min" type="number" min="0" value={edit.min_stock} onChange={set('min_stock')} /></div>
             {'product_code' in item && <div className="f"><label htmlFor="d_pcode">Product code</label><input id="d_pcode" value={edit.product_code} onChange={set('product_code')} /></div>}
             {'critical' in item && (
