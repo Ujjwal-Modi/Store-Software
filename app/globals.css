@@ -183,7 +183,10 @@ tr.click:hover { background: var(--blush); }
 .count { font: 500 15px var(--font-body); text-transform: none; letter-spacing: 0; color: var(--muted); margin-left: 6px; }
 .filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 14px; }
 .filters input, .filters select { min-height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); width: 100%; }
-@media (max-width: 600px) { .filters { grid-template-columns: 1fr 1fr; } .filters input { grid-column: 1 / -1; } }
+@media (max-width: 600px) { .filters { grid-template-columns: 1fr 1fr; } .filters input, .filters .cbx { grid-column: 1 / -1; } }
+.filters .cbx > input { min-height: 46px; }
+.prod-search { margin-bottom: 14px; }
+.prod-search .cbx > input { min-height: 46px; }
 tr.sel { background: var(--rose) !important; box-shadow: inset 4px 0 0 var(--red); }
 .zero { color: var(--muted); }
 .details { margin-bottom: 22px; }

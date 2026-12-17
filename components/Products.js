@@ -124,6 +124,38 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
 
   const current = open ? stock.find((i) => i.code === open) : null;
 
+  // Search dropdown: every product, matched by name, barcode, extra barcodes, product code or rack
+  const searchOpts = useMemo(() => stock.map((i) => ({
+    key: i.code,
+    label: i.name,
+    sub: [i.code, racksOf(i) && 'Rack ' + racksOf(i), fmt(i.balance) + ' ' + (i.unit || '')].filter(Boolean).join(' · '),
+    search: [i.code, i.product_code, racksOf(i), i.rack_no, ...(extrasOf[i.code] || [])].filter(Boolean).join(' '),
+  })), [stock, extrasOf]);
+  function openFromSearch(o) {
+    if (!o) return;
+    setQ('');
+    setOpen(o.key);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  const searchBox = (
+    <Combo id="prod_search" free text={q} onText={setQ} onPick={openFromSearch} options={ql ? searchOpts : []} max={20}
+      placeholder="Search name, barcode, product code or rack" ariaLabel="Search products" />
+  );
+
+  // A product is open: its own page, with only the search box above it
+  if (open && (current || !loaded)) {
+    return (
+      <section className="band">
+        <div className="wrap">
+          <div className="prod-search">{searchBox}</div>
+          {current
+            ? <Details key={current.code} item={current} lotReady={lotReady} extras={extrasOf[current.code] || []} extraReady={extraReady} onBarcodes={onBarcodes} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} rackReady={rackReady} bcRackReady={bcRackReady} racks={racks} onRackMoved={onRackMoved} />
+            : <div className="empty">Loading product…</div>}
+        </div>
+      </section>
+    );
+  }
+
   const selItems = stock.filter((i) => sel.has(i.code));
   const allOn = list.length > 0 && list.every((i) => sel.has(i.code));
   function toggle(code) {
@@ -141,7 +173,7 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
           <button type="button" onClick={exportCsv} disabled={!list.length || csvBusy}>{csvBusy ? 'Preparing…' : 'Download CSV'}</button>
         </div>
         <div className="filters">
-          <input type="search" placeholder="Search name, barcode, product code or rack" aria-label="Search products" value={q} onChange={(e) => setQ(e.target.value)} />
+          {searchBox}
           <select aria-label="Stock filter" value={show} onChange={(e) => setShow(e.target.value)}>
             <option value="all">All products</option>
             <option value="in">In stock</option>
@@ -160,8 +192,6 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
             {racks.map((r) => <option key={r} value={r}>Rack {r}</option>)}
           </select>
         </div>
-
-        {current && <Details item={current} lotReady={lotReady} extras={extrasOf[current.code] || []} extraReady={extraReady} onBarcodes={onBarcodes} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} rackReady={rackReady} bcRackReady={bcRackReady} racks={racks} onRackMoved={onRackMoved} />}
 
         {list.length > 0 && (
           <div className="selbar">
@@ -186,7 +216,7 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
               <thead><tr><th className="pick"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={toggleAll} /></th><th>Item</th><th>Barcode</th><th>Category</th><th>Rack no.</th><th className="num">In stock</th>{(show === 'low' || show === 'critlow') && <><th className="num">Required (alert level)</th><th className="num">Short by</th></>}</tr></thead>
               <tbody>
                 {list.map((i) => (
-                  <tr key={i.code} className={'click' + (open === i.code || sel.has(i.code) ? ' sel' : '')} tabIndex={0}
+                  <tr key={i.code} className={'click' + (sel.has(i.code) ? ' sel' : '')} tabIndex={0}
                     onClick={() => { setOpen(i.code); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                     onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setOpen(i.code)}>
                     <td className="pick" onClick={(e) => { e.stopPropagation(); toggle(i.code); }}>
