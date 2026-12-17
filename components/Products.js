@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, fmt, rs, when, longDate, downloadCsv, typeLabel, typePill } from '@/lib/format';
 import Combo from './Combo';
+import { fetchAll } from '@/lib/fetchAll';
 
 // Racks holding stock (update 22), else the product's rack
 const racksOf = (i) => ('racks' in i ? i.racks || '' : i.rack_no || '');
@@ -38,10 +39,32 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
     return true;
   });
 
-  function exportCsv() {
+  const [csvBusy, setCsvBusy] = useState(false);
+  // One row per product per rack holding stock (update 22). Product totals repeat on each row:
+  // add up "Qty on this rack", not "Total in stock".
+  async function exportCsv() {
+    const byCode = {};
+    if (rackReady) {
+      setCsvBusy(true);
+      const { data, error } = await fetchAll(() => supabase.from('rack_stock').select('code, rack_no, qty').gt('qty', 0).order('code').order('rack_no'));
+      setCsvBusy(false);
+      if (error) return say?.('Could not load rack stock: ' + error.message);
+      for (const r of data) (byCode[r.code] ||= []).push(r);
+      for (const k in byCode) byCode[k].sort((a, b) => Number(b.qty) - Number(a.qty) || String(a.rack_no || '').localeCompare(String(b.rack_no || ''), undefined, { numeric: true }));
+    }
+    const want = rack ? rack.toUpperCase() : '';
+    const rows = [];
+    for (const i of list) {
+      let parts = rackReady ? (byCode[i.code] || []).map((r) => [r.rack_no || 'No rack', r.qty]) : [[i.rack_no || '', i.balance]];
+      if (want) parts = parts.filter(([r]) => r.trim().toUpperCase() === want);
+      if (!parts.length && !want) parts = [['', Number(i.balance) > 0 ? i.balance : 0]];
+      for (const [r, qty] of parts) {
+        rows.push([i.name, i.code, i.product_code || '', i.category, r, qty, i.unit, i.balance, i.total_in, i.total_out, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', stockValue(i) ?? '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]);
+      }
+    }
     downloadCsv(`products-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Item', 'Barcode', 'Product code', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
-      ...list.map((i) => [i.name, i.code, i.product_code || '', i.category, racksOf(i), i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', stockValue(i) ?? '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]),
+      ['Item', 'Barcode', 'Product code', 'Category', 'Rack no.', 'Qty on this rack', 'Unit', 'Total in stock (all racks)', 'Received', 'Issued', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value (all racks)', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
+      ...rows,
     ]);
   }
 
@@ -61,7 +84,7 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
       <div className="wrap">
         <div className="head">
           <h2>All products <span className="count">{fmt(list.length)} of {fmt(stock.length)}</span></h2>
-          <button type="button" onClick={exportCsv} disabled={!list.length}>Download CSV</button>
+          <button type="button" onClick={exportCsv} disabled={!list.length || csvBusy}>{csvBusy ? 'Preparing…' : 'Download CSV'}</button>
         </div>
         <div className="filters">
           <input type="search" placeholder="Search name, barcode, product code or rack" aria-label="Search products" value={q} onChange={(e) => setQ(e.target.value)} />
