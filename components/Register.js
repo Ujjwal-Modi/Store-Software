@@ -386,7 +386,7 @@ export default function Register({ session }) {
   const findBarcode = (c) => byCode[c] || stock.find((i) => i.code.toLowerCase() === c.toLowerCase()) || byExtra[c.toLowerCase()] || null;
   const isAdmin = profile?.role === 'admin';
   const uniq = (arr) => [...new Set(arr.map((v) => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  const racks = useMemo(() => uniq([...stock.map((i) => i.rack_no), ...moves.map((m) => m.rack_no)]), [stock, moves]);
+  const racks = useMemo(() => uniq([...stock.flatMap((i) => [i.rack_no, ...(i.racks || '').split(', ').filter((r) => r !== 'No rack')]), ...moves.map((m) => m.rack_no)].map((r) => (r || '').replace(/\s+/g, ' ').toUpperCase())), [stock, moves]);
   const pendingIndents = useMemo(() => indents.filter((i) => i.status === 'pending').sort((a, b) => a.id - b.id), [indents]);
   const myName = profile?.full_name || session.user.email;
   const designations = useMemo(() => uniq([...people.map((p) => p.designation), ...moves.map((m) => m.designation)]), [people, moves]);
@@ -439,7 +439,7 @@ export default function Register({ session }) {
     const words = sq.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length || sq.trim().length < 2) return [];
     const hits = stock.filter((i) => {
-      const h = [i.name, i.code, i.rack_no, i.category, i.product_code, ...(extrasOf[i.code] || [])].filter(Boolean).join(' ').toLowerCase();
+      const h = [i.name, i.code, i.rack_no, i.racks, i.category, i.product_code, ...(extrasOf[i.code] || [])].filter(Boolean).join(' ').toLowerCase();
       return words.every((w) => h.includes(w));
     });
     const first = words[0];
@@ -616,6 +616,8 @@ export default function Register({ session }) {
   const codeReady = loaded && (!stock.length || 'product_code' in stock[0]);
   // Update 20 adds stock value by vendor (lots)
   const lotReady = loaded && (!stock.length || 'stock_value' in stock[0]);
+  // Update 22 adds stock by rack
+  const rackReady = loaded && (!stock.length || 'racks' in stock[0]);
   const t0 = startOfToday();
   const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0
     : lf === 'opening' ? m.is_opening : lf === 'in' ? m.type === 'in' && !m.is_opening : m.type === lf)));
@@ -720,6 +722,12 @@ export default function Register({ session }) {
         </div>
       )}
 
+      {loaded && lotReady && !rackReady && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for stock by rack: run <code>supabase/update-22-stock-by-rack.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
       {loaded && !needsUpdate && !gpReady && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for stock IN against a gate pass: run <code>supabase/update-6-gatepass-stock-in.sql</code> in Supabase → SQL Editor, then reload this page.</div>
@@ -768,7 +776,7 @@ export default function Register({ session }) {
                         <li key={i.code} role="option" aria-selected={k === sHi} className={k === sHi ? 'hi' : ''}
                           onMouseDown={(e) => { e.preventDefault(); pickScan(i); }} onMouseEnter={() => setSHi(k)}>
                           <b>{i.name}</b>
-                          <span>{i.code}{i.rack_no ? ' · Rack ' + i.rack_no : ''} · Balance {fmt(i.balance)} {i.unit || ''}</span>
+                          <span>{i.code}{i.racks ? (i.racks.includes(',') ? ' · Racks ' : ' · Rack ') + i.racks : i.rack_no ? ' · Rack ' + i.rack_no : ''} · Balance {fmt(i.balance)} {i.unit || ''}</span>
                         </li>
                       ))}
                     </ul>
@@ -798,6 +806,7 @@ export default function Register({ session }) {
                   key={current + mode + (preset?.gp || '')}
                   codeReady={codeReady}
                   lotReady={lotReady}
+                  rackReady={rackReady}
                   scanned={scannedAs}
                   code={current}
                   mode={mode}
@@ -926,7 +935,7 @@ export default function Register({ session }) {
       )}
 
       {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} extrasOf={extrasOf} extraReady={extraReady === true} onBarcodes={() => afterChange(['stock'])} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say}
-        openReady={openReady} openOn={openOn} lotReady={lotReady} userId={userId} indents={indents} onIndentsMade={() => afterChange(['indents'])}
+        openReady={openReady} openOn={openOn} lotReady={lotReady} rackReady={rackReady} onRackMoved={() => afterChange(['stock'])} userId={userId} indents={indents} onIndentsMade={() => afterChange(['indents'])}
         openId={nav.prod} setOpenId={(c) => (c == null ? closeDetail('prod') : go({ prod: c }, 'prod'))} />}
       {view === 'barcode' && <BarcodeGen stock={stock} say={say} />}
       {view === 'gatepass' && (

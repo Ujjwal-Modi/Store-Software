@@ -3,13 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, fmt, rs, when, longDate, downloadCsv, typeLabel, typePill } from '@/lib/format';
+import Combo from './Combo';
+
+// Racks holding stock (update 22), else the product's rack
+const racksOf = (i) => ('racks' in i ? i.racks || '' : i.rack_no || '');
+const rackList = (i) => ('racks' in i ? (i.racks || '').split(', ').filter(Boolean) : [i.rack_no].filter(Boolean)).map((r) => r.trim().toUpperCase());
 
 const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.min_stock);
 
 // Stock value: by lot (update 20), else balance x last cost
 const stockValue = (i) => ('stock_value' in i ? Number(i.stock_value) : i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : null);
 
-export default function Products({ stock, extrasOf = {}, extraReady = false, onBarcodes, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false, lotReady = false, userId, indents = [], onIndentsMade }) {
+export default function Products({ stock, extrasOf = {}, extraReady = false, onBarcodes, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false, lotReady = false, rackReady = false, onRackMoved, userId, indents = [], onIndentsMade }) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState(initialShow);
   const [cat, setCat] = useState('');
@@ -21,9 +26,9 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
 
   const ql = q.trim().toLowerCase();
   const list = stock.filter((i) => {
-    if (ql && !(i.name.toLowerCase().includes(ql) || i.code.toLowerCase().includes(ql) || (i.rack_no || '').toLowerCase().includes(ql) || (i.product_code || '').toLowerCase().includes(ql) || (extrasOf[i.code] || []).some((b) => b.toLowerCase().includes(ql)))) return false;
+    if (ql && !(i.name.toLowerCase().includes(ql) || i.code.toLowerCase().includes(ql) || racksOf(i).toLowerCase().includes(ql) || (i.rack_no || '').toLowerCase().includes(ql) || (i.product_code || '').toLowerCase().includes(ql) || (extrasOf[i.code] || []).some((b) => b.toLowerCase().includes(ql)))) return false;
     if (cat && i.category !== cat) return false;
-    if (rack && (i.rack_no || '').trim().toUpperCase() !== rack.toUpperCase()) return false;
+    if (rack && !rackList(i).includes(rack.toUpperCase())) return false;
     if (show === 'in') return Number(i.balance) > 0;
     if (show === 'out') return Number(i.balance) <= 0;
     if (show === 'low') return isLow(i);
@@ -36,7 +41,7 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
   function exportCsv() {
     downloadCsv(`products-${new Date().toLocaleDateString('en-CA')}.csv`, [
       ['Item', 'Barcode', 'Product code', 'Category', 'Rack no.', 'Unit', 'Received', 'Issued', 'In stock', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
-      ...list.map((i) => [i.name, i.code, i.product_code || '', i.category, i.rack_no, i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', stockValue(i) ?? '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]),
+      ...list.map((i) => [i.name, i.code, i.product_code || '', i.category, racksOf(i), i.unit, i.total_in, i.total_out, i.balance, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', stockValue(i) ?? '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]),
     ]);
   }
 
@@ -79,7 +84,7 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
           </select>
         </div>
 
-        {current && <Details item={current} lotReady={lotReady} extras={extrasOf[current.code] || []} extraReady={extraReady} onBarcodes={onBarcodes} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} />}
+        {current && <Details item={current} lotReady={lotReady} extras={extrasOf[current.code] || []} extraReady={extraReady} onBarcodes={onBarcodes} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} rackReady={rackReady} racks={racks} onRackMoved={onRackMoved} />}
 
         {list.length > 0 && (
           <div className="selbar">
@@ -113,7 +118,7 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
                     <td data-l="Item"><b>{i.name}</b>{i.critical && <span className="crittag">Critical</span>}</td>
                     <td data-l="Barcode">{i.code}</td>
                     <td data-l="Category">{i.category}</td>
-                    <td data-l="Rack no.">{i.rack_no}</td>
+                    <td data-l="Rack no.">{racksOf(i)}</td>
                     <td data-l="In stock" className={'num' + (isLow(i) ? ' low' : Number(i.balance) <= 0 ? ' zero' : '')}>
                       {fmt(i.balance)} {i.unit}{isLow(i) ? ' ⚠' : ''}
                     </td>
@@ -217,7 +222,67 @@ function IndentModal({ items, indents, userId, say, onClose, onDone }) {
   );
 }
 
-function Details({ item, lotReady = false, extras = [], extraReady = false, onBarcodes, isAdmin, onClose, onEntry, say, openReady = false, openOn = false }) {
+function Details({ item, lotReady = false, extras = [], extraReady = false, onBarcodes, isAdmin, onClose, onEntry, say, openReady = false, openOn = false, rackReady = false, racks = [], onRackMoved }) {
+  // ---- Stock by rack (update 22) ----
+  const [rackRows, setRackRows] = useState(null);
+  const [rackMoves, setRackMoves] = useState([]);
+  const [rackTick, setRackTick] = useState(0);
+  const [rackCodes, setRackCodes] = useState({}); // rack -> barcodes with stock left there
+  const [mv, setMv] = useState(null);         // move form: { from, to, qty, note }
+  const [mvBusy, setMvBusy] = useState(false);
+  const [mvErr, setMvErr] = useState('');
+  const [undo, setUndo] = useState(null);     // rack move being undone: { id, reason }
+  const NO_RACK = '-';
+  const rackName = (r) => (r ? 'Rack ' + r : 'No rack number');
+  useEffect(() => {
+    if (!rackReady) return;
+    setRackRows(null);
+    // Every rack the product has been on (merged products bring their racks with them), empty ones too
+    supabase.from('rack_stock').select('rack_no, qty').eq('code', item.code)
+      .then(({ data, error }) => setRackRows(error ? [] : [...data].sort((a, b) => Number(b.qty) - Number(a.qty) || String(a.rack_no || '').localeCompare(String(b.rack_no || ''), undefined, { numeric: true }))));
+    // Barcodes with stock left on each rack
+    supabase.from('lot_balance').select('rack_no, barcode, left_qty').eq('code', item.code).gt('left_qty', 0)
+      .then(({ data, error }) => {
+        const by = {};
+        for (const l of error ? [] : data) (by[l.rack_no || NO_RACK] ||= new Set()).add(l.barcode);
+        setRackCodes(Object.fromEntries(Object.entries(by).map(([k, v]) => [k, [...v]])));
+      });
+    supabase.from('rack_moves').select('id, from_rack, to_rack, qty, note, created_at, removed_at, remove_reason, profiles!rack_moves_created_by_fkey(full_name)')
+      .eq('code', item.code).order('created_at', { ascending: false }).limit(200)
+      .then(({ data, error }) => setRackMoves(error ? [] : data));
+  }, [item.code, item.balance, rackReady, rackTick]);
+  const mvFrom = mv && rackRows ? rackRows.find((r) => (r.rack_no || NO_RACK) === mv.from) || null : null;
+  const toOptions = racks.map((r) => ({ key: r, label: r }));
+  async function saveMove(e) {
+    e.preventDefault();
+    setMvErr('');
+    const qty = Number(mv.qty);
+    const to = mv.to.trim().replace(/\s+/g, ' ').toUpperCase();
+    if (!mvFrom) return setMvErr('Choose the rack to move from.');
+    if (!to) return setMvErr('Enter the rack to move to.');
+    if (to === (mvFrom.rack_no || '')) return setMvErr('Choose two different racks.');
+    if (!(qty > 0)) return setMvErr('Enter a quantity greater than zero.');
+    if (qty > Number(mvFrom.qty)) return setMvErr(`Only ${fmt(mvFrom.qty)} ${item.unit} on ${rackName(mvFrom.rack_no).replace(/^R/, 'r').replace(/^N/, 'n')}.`);
+    setMvBusy(true);
+    const { error } = await supabase.rpc('move_rack', { p_code: item.code, p_from: mvFrom.rack_no, p_to: to, p_qty: qty, p_note: mv.note.trim() || null });
+    setMvBusy(false);
+    if (error) return setMvErr(error.message.replace(/\.?$/, '.'));
+    say(`Moved ${fmt(qty)} ${item.unit} of ${item.name} from ${rackName(mvFrom.rack_no).replace(/^R/, 'r').replace(/^N/, 'n')} to rack ${to}`);
+    setMv(null);
+    setRackTick((t) => t + 1);
+    onRackMoved?.();
+  }
+  async function undoMove(e) {
+    e.preventDefault();
+    if (undo.reason.trim().length < 3) return say('Enter the reason.', true);
+    const { error } = await supabase.rpc('remove_rack_move', { p_id: undo.id, p_reason: undo.reason });
+    if (error) return say(error.message, true);
+    say('Rack move undone');
+    setUndo(null);
+    setRackTick((t) => t + 1);
+    onRackMoved?.();
+  }
+
   const [hist, setHist] = useState(null);
   const [lots, setLots] = useState(null); // stock left by vendor / barcode
 
@@ -248,6 +313,16 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
         setHist(old.error ? [] : old.data);
       });
   }, [item.code, item.balance, openReady]);
+
+  // Every rack the product is on: with the quantity on each (update 22), else every rack it was received on
+  const allRacks = useMemo(() => {
+    const norm = (r) => (r || '').trim().replace(/\s+/g, ' ').toUpperCase();
+    if (rackReady && rackRows) {
+      return rackRows.map((r) => `${r.rack_no || 'No rack'} (${fmt(r.qty)})`);
+    }
+    const seen = [...new Set([item.rack_no, ...(hist || []).filter((m) => m.type === 'in').map((m) => m.rack_no)].map(norm).filter(Boolean))];
+    return seen.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  }, [rackReady, rackRows, hist, item.rack_no]);
 
   async function saveEdit(e) {
     e.preventDefault();
@@ -347,7 +422,7 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
               <select id="d_cat" value={edit.category} onChange={set('category')}><option value="">—</option>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div className="f"><label htmlFor="d_unit">Unit</label>
               <select id="d_unit" value={edit.unit} onChange={set('unit')}>{[...new Set([edit.unit, ...UNITS])].map((u) => <option key={u}>{u}</option>)}</select></div>
-            <div className="f"><label htmlFor="d_rack">Rack number</label><input id="d_rack" value={edit.rack_no} onChange={set('rack_no')} /></div>
+            <div className="f"><label htmlFor="d_rack">{rackReady ? 'Main rack' : 'Rack number'}</label><input id="d_rack" value={edit.rack_no} onChange={set('rack_no')} /></div>
             <div className="f"><label htmlFor="d_min">Low-stock alert at</label><input id="d_min" type="number" min="0" value={edit.min_stock} onChange={set('min_stock')} /></div>
             {'product_code' in item && <div className="f"><label htmlFor="d_pcode">Product code</label><input id="d_pcode" value={edit.product_code} onChange={set('product_code')} /></div>}
             {'critical' in item && (
@@ -372,7 +447,7 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
             <div><dt>Total issued</dt><dd>{fmt(item.total_out)}</dd></div>
             {'product_code' in item && <div><dt>Product code</dt><dd>{item.product_code || '—'}</dd></div>}
             <div><dt>Category</dt><dd>{item.category || '—'}</dd></div>
-            <div><dt>Rack no.</dt><dd>{item.rack_no || '—'}</dd></div>
+            <div><dt>{allRacks.length > 1 ? 'Rack nos.' : 'Rack no.'}</dt><dd className="txt">{allRacks.length ? allRacks.join(', ') : '—'}</dd></div>
             <div><dt>Last cost / unit</dt><dd>{item.last_cost != null ? rs(item.last_cost) : '—'}</dd></div>
             <div><dt>In stock value</dt><dd>{stockValue(item) != null ? rs(stockValue(item)) : '—'}</dd></div>
             {'critical' in item && <div><dt>Critical product</dt><dd className={item.critical ? 'low' : ''}>{item.critical ? 'Yes' : 'No'}</dd></div>}
@@ -383,7 +458,7 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
           <div className="acts">
             <button type="button" className="primary in-btn" onClick={() => onEntry(item.code, 'in')}>▼ Stock IN</button>
             <button type="button" className="primary out-btn" onClick={() => onEntry(item.code, 'out')} disabled={Number(item.balance) <= 0}>▲ Stock OUT</button>
-            {openOn && item.opening_qty == null && <button type="button" className="primary open-btn" onClick={() => onEntry(item.code, 'opening')}>◆ Opening stock</button>}
+            {openOn && (rackReady || item.opening_qty == null) && <button type="button" className="primary open-btn" onClick={() => onEntry(item.code, 'opening')}>◆ Opening stock</button>}
             {isAdmin && <button type="button" onClick={() => setEdit({ name: item.name, category: item.category || '', unit: item.unit, rack_no: item.rack_no || '', min_stock: item.min_stock || '', critical: !!item.critical, product_code: item.product_code || '' })}>Edit details</button>}
             <button type="button" onClick={exportHistory} disabled={!hist?.length}>Download history</button>
           </div>
@@ -412,6 +487,87 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
               autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" />
             <button className="primary sm" disabled={codeBusy || !newCode.trim()}>{codeBusy ? 'Adding…' : 'Add barcode'}</button>
           </form>
+        </>
+      )}
+
+      {rackReady && (
+        <>
+          <h3 className="sub">Stock by rack</h3>
+          {rackRows === null ? <div className="empty">Loading…</div> : !rackRows.length ? <div className="empty">No stock on any rack.</div> : (
+            <div className="scroll hist">
+              <table className="stack">
+                <thead><tr><th>Rack</th><th>Barcodes</th><th className="num">In stock</th></tr></thead>
+                <tbody>
+                  {rackRows.map((r) => (
+                    <tr key={r.rack_no || NO_RACK}>
+                      <td data-l="Rack"><b>{r.rack_no || 'No rack number'}</b></td>
+                      <td data-l="Barcodes">{Number(r.qty) > 0 ? (rackCodes[r.rack_no || NO_RACK] || []).join(', ') : ''}</td>
+                      <td data-l="In stock" className={'num' + (Number(r.qty) < 0 ? ' low' : Number(r.qty) === 0 ? ' zero' : '')}>{fmt(r.qty)} {item.unit}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {mv ? (
+            <form className="slip" onSubmit={saveMove} noValidate>
+              <div className="k">Move between racks</div>
+              <div className="grid">
+                <div className="f"><label htmlFor="mv_from">From rack <i>*</i></label>
+                  <select id="mv_from" value={mv.from} onChange={(e) => setMv((p) => ({ ...p, from: e.target.value }))}>
+                    <option value="">Choose…</option>
+                    {(rackRows || []).filter((r) => Number(r.qty) > 0).map((r) => <option key={r.rack_no || NO_RACK} value={r.rack_no || NO_RACK}>{rackName(r.rack_no)}: {fmt(r.qty)} {item.unit}</option>)}
+                  </select></div>
+                <div className="f"><label htmlFor="mv_to">To rack <i>*</i></label>
+                  <Combo id="mv_to" free options={toOptions} text={mv.to} onText={(t) => setMv((p) => ({ ...p, to: t }))} placeholder="Type or pick a rack" /></div>
+                <div className="f"><label htmlFor="mv_qty">Quantity <i>*</i></label>
+                  <input id="mv_qty" type="number" min="1" step="any" inputMode="decimal" value={mv.qty} onChange={(e) => setMv((p) => ({ ...p, qty: e.target.value }))} />
+                  {mvFrom && Number(mv.qty) > Number(mvFrom.qty) && <div className="note warn">Only {fmt(mvFrom.qty)} {item.unit} on this rack.</div>}</div>
+                <div className="f"><label htmlFor="mv_note">Remarks</label><input id="mv_note" value={mv.note} onChange={(e) => setMv((p) => ({ ...p, note: e.target.value }))} /></div>
+              </div>
+              {mvErr && <p className="err">{mvErr}</p>}
+              <div className="acts">
+                <button className="primary" disabled={mvBusy}>{mvBusy ? 'Moving…' : 'Move stock'}</button>
+                <button type="button" onClick={() => setMv(null)}>Cancel</button>
+              </div>
+            </form>
+          ) : (
+            <div className="acts">
+              <button type="button" disabled={!rackRows?.some((r) => Number(r.qty) > 0)}
+                onClick={() => { const pos = (rackRows || []).filter((r) => Number(r.qty) > 0); setMvErr(''); setMv({ from: pos.length === 1 ? pos[0].rack_no || NO_RACK : '', to: '', qty: '', note: '' }); }}>
+                ⇄ Move between racks
+              </button>
+            </div>
+          )}
+          {rackMoves.length > 0 && (
+            <>
+              <h3 className="sub">Rack moves <span className="count">{fmt(rackMoves.length)}</span></h3>
+              <div className="scroll hist">
+                <table className="stack">
+                  <thead><tr><th>When</th><th>From</th><th>To</th><th className="num">Qty</th><th>Remarks</th><th>By</th>{isAdmin && <th />}</tr></thead>
+                  <tbody>
+                    {rackMoves.map((r) => (
+                      <tr key={r.id} className={r.removed_at ? 'zero' : ''}>
+                        <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(r.created_at)}</td>
+                        <td data-l="From">{r.from_rack || 'No rack number'}</td>
+                        <td data-l="To">{r.to_rack}</td>
+                        <td data-l="Qty" className="num">{r.removed_at ? <s>{fmt(r.qty)}</s> : fmt(r.qty)}</td>
+                        <td data-l="Remarks">{r.note}{r.removed_at && <div className="note">Undone {when(r.removed_at)}: {r.remove_reason}</div>}</td>
+                        <td data-l="By">{r.profiles?.full_name}</td>
+                        {isAdmin && <td>{!r.removed_at && (undo?.id === r.id ? (
+                          <form className="xadd" onSubmit={undoMove} noValidate>
+                            <input autoFocus value={undo.reason} onChange={(e) => setUndo((p) => ({ ...p, reason: e.target.value }))} placeholder="Reason" aria-label="Reason for undoing this move" />
+                            <button className="sm danger">Undo</button>
+                            <button type="button" className="sm" onClick={() => setUndo(null)}>Cancel</button>
+                          </form>
+                        ) : <button type="button" className="sm" onClick={() => setUndo({ id: r.id, reason: '' })}>Undo</button>)}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </>
       )}
 

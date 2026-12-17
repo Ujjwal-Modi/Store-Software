@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, lotReady = false, scanned = null, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [], codeReady = false }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, lotReady = false, scanned = null, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [], codeReady = false, rackReady = false }) {
   // Opening stock: stock already in the store, saved as a Stock IN marked "opening" (no indent, gate pass or vendor)
   const isOpen = mode === 'opening';
   const isIn = mode === 'in' || isOpen;
@@ -21,16 +21,54 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     critical: !!item?.critical,
     product_code: item?.product_code || '',
     personId: '', asNew: false, // Stock OUT: person picked from the people register
+    fromRack: '', // Stock OUT: rack the goods are taken from ('-' = stock without a rack number)
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [prevOpen, setPrevOpen] = useState(null); // who entered this product's opening stock
   const first = useRef(null);
-  const openDone = isOpen && item && item.opening_qty != null;
+  // Before update 22: one opening entry per product. After: one per barcode per rack.
+  const openDone = isOpen && item && item.opening_qty != null && !rackReady;
+  const [rackStock, setRackStock] = useState(null); // Stock OUT: stock on each rack
+  const [lotRacks, setLotRacks] = useState(null);   // Stock OUT: racks of the scanned barcode's lots with stock left
+  const [openings, setOpenings] = useState([]);    // opening stock already entered for this product
+  const NO_RACK = '-';
+  const rackName = (r) => (r ? 'Rack ' + r : 'No rack number');
+  const rackLow = (r) => (r ? 'rack ' + r : 'stock without a rack number');
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
 
   useEffect(() => { first.current?.focus(); }, [code, mode]);
 
+  useEffect(() => {
+    if (!rackReady || !item || mode !== 'out') return;
+    supabase.from('rack_stock').select('rack_no, qty').eq('code', code).gt('qty', 0)
+      .then(({ data, error }) => {
+        const list = error ? [] : [...data].sort((a, b) => Number(b.qty) - Number(a.qty) || String(a.rack_no || '').localeCompare(String(b.rack_no || ''), undefined, { numeric: true }));
+        setRackStock(list);
+      });
+    supabase.from('lot_balance').select('rack_no, left_qty').eq('code', code).eq('barcode', scanned || code).gt('left_qty', 0)
+      .then(({ data, error }) => setLotRacks(error ? new Set() : new Set(data.map((l) => l.rack_no || NO_RACK))));
+  }, [rackReady, code, mode, item?.balance, scanned]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!rackReady || !item || !isOpen) return;
+    supabase.from('movements').select('id, qty, cost, rack_no, scanned_barcode, created_at, profiles(full_name)')
+      .eq('code', code).eq('is_opening', true).order('created_at')
+      .then(({ data }) => setOpenings(data || []));
+  }, [rackReady, code, isOpen, item?.opening_qty]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Stock OUT rack: taken without asking when it is clear. Racks with stock of the scanned barcode
+  // are the choices (all racks with stock if that barcode has none left); with only one choice
+  // that holds enough for the quantity, that rack is used. Otherwise the rack is asked.
+  const rackPool = rackStock && lotRacks ? (() => {
+    const mine = rackStock.filter((r) => lotRacks.has(r.rack_no || NO_RACK));
+    return mine.length ? mine : rackStock;
+  })() : null;
+  const qtyN = Number(f.qty);
+  const autoRack = rackPool && rackPool.length === 1 && !(qtyN > Number(rackPool[0].qty)) ? rackPool[0] : null;
+  const askRack = rackReady && !!rackPool && !autoRack;
+  const rackSel = autoRack || (rackStock ? rackStock.find((r) => (r.rack_no || NO_RACK) === f.fromRack) || null : null);
+  const thisBarcode = scanned || code;
+  const openHere = (r) => openings.find((o) => (o.scanned_barcode || code) === thisBarcode && (o.rack_no || '').trim().replace(/\s+/g, ' ').toUpperCase() === r) || null;
   useEffect(() => {
     if (!openDone) return;
     supabase.from('movements').select('qty, cost, created_at, profiles(full_name)').eq('code', code).eq('is_opening', true).limit(1)
@@ -190,8 +228,12 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (!item && !(Number(f.min_stock) > 0)) return setErr('Enter the low-stock alert level (more than 0).');
     if (!(qty > 0)) return setErr('Enter a quantity greater than zero.');
     if (!isIn && qty > Number(item.balance)) return setErr(`Only ${fmt(item.balance)} ${item.unit} in stock. You can't send out ${fmt(qty)}.`);
+    if (!isIn && rackReady && !rackPool) return setErr('Rack stock is still loading. Try again in a moment.');
+    if (!isIn && rackReady && !rackSel) return setErr('Choose the rack the goods are taken from.');
+    if (!isIn && rackReady && qty > Number(rackSel.qty)) return setErr(`Only ${fmt(rackSel.qty)} ${item.unit} on ${rackLow(rackSel.rack_no)}. Take the rest from another rack as a separate entry.`);
     const cost = f.cost.trim() === '' ? null : Number(f.cost);
     if (isIn && !f.rack_no.trim()) return setErr('Enter the rack number.');
+    if (isOpen && rackReady && item && openHere(f.rack_no.trim().replace(/\s+/g, ' ').toUpperCase())) return setErr(`Opening stock for rack ${f.rack_no.trim().toUpperCase()} is already entered. Choose another rack, or ask an admin to correct that entry.`);
     if (isBuy && !useGp && !(cost > 0)) return setErr('Enter the cost per unit (more than 0).');
     if (isOpen && !(cost > 0)) return setErr('Enter the cost per unit (more than 0).');
     if (mustLink && !f.against) return setErr('This product is already registered. Choose whether it comes in against an indent or a gate pass.');
@@ -231,7 +273,8 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       ...(lotReady ? { scanned_barcode: scanned || code } : {}), // which barcode was scanned: decides whose stock goes out
       ...(gpReady ? { gate_pass_id: useGp ? gpSel.id : null } : {}),
       doc_no: isIn ? f.doc_no.trim() || null : null,
-      rack_no: isIn ? rack : item?.rack_no || null, // OUT keeps the item's rack quietly, for the rack filter
+      // OUT: the rack it is taken from (before update 22: the item's rack, quietly, for the rack filter)
+      rack_no: isIn ? rack : rackReady ? rackSel.rack_no || null : item?.rack_no || null,
       note: f.note.trim() || null,
       created_by: userId,
     });
@@ -249,6 +292,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     setBusy(false);
     if (error) {
       if (/Not enough stock/.test(error.message)) return setErr(error.message + '. Someone may have just issued this item.');
+      if (/rack/i.test(error.message)) return setErr(error.message.replace(/\.?$/, '.'));
       if (/Indent/.test(error.message)) return setErr(error.message + '. Choose another indent.');
       if (/[Gg]ate pass|already registered|[Oo]pening stock/.test(error.message)) return setErr(error.message.replace(/\.?$/, '.'));
       return setErr('Could not save: ' + error.message);
@@ -266,7 +310,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       else if (renaming) tail += ` · ${picked.name} renamed to ${partyN}`;
       if (desigChange) tail += ` · Designation updated to ${desigN}`;
     }
-    onSaved(`Saved: ${isOpen ? 'Opening stock' : isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}${tail}${critMsg}`);
+    onSaved(`Saved: ${isOpen ? 'Opening stock' : isIn ? 'IN' : 'OUT'} ${fmt(qty)} ${unit} of ${name}${isIn ? ' on rack ' + rack : rackReady && rackSel ? ' from ' + rackLow(rackSel.rack_no) : ''}${tail}${critMsg}`);
   }
 
   const low = item && item.min_stock > 0 && Number(item.balance) <= Number(item.min_stock);
@@ -277,7 +321,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       {item ? (
         <>
           <h2>{item.name}{item.critical && <span className="crittag">Critical</span>}</h2>
-          <div className="code">Barcode {code}{item.product_code ? ' · Code ' + item.product_code : ''}{item.category ? ' · ' + item.category : ''}{item.rack_no ? ' · Rack ' + item.rack_no : ''}</div>
+          <div className="code">Barcode {code}{item.product_code ? ' · Code ' + item.product_code : ''}{item.category ? ' · ' + item.category : ''}{!isIn && autoRack ? ' · Rack ' + (autoRack.rack_no || 'not given') : item.racks ? (item.racks.includes(',') ? ' · Racks ' : ' · Rack ') + item.racks : item.rack_no ? ' · Rack ' + item.rack_no : ''}</div>
           <div className="bal">
             <div><span className="k">In stock now</span><b className={low ? 'low' : ''}>{fmt(item.balance)} {item.unit}</b></div>
             <div><span className="k">Total received</span><b>{fmt(item.total_in)}</b></div>
@@ -308,7 +352,13 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           <input id="e_qty" ref={item ? first : null} className="big" type="number" min="1" step="any" inputMode="decimal" value={f.qty} onChange={set('qty')} /></div>
         {isIn ? (
           <>
-            <div className="f"><label htmlFor="e_rack">Rack number <i>*</i></label><Combo id="e_rack" free options={rackOptions} text={f.rack_no} onText={(t) => setF((p) => ({ ...p, rack_no: t }))} placeholder="Type or pick a rack" /></div>
+            <div className="f"><label htmlFor="e_rack">Rack number <i>*</i></label><Combo id="e_rack" free options={rackOptions} text={f.rack_no} onText={(t) => setF((p) => ({ ...p, rack_no: t }))} placeholder="Type or pick a rack" />
+              {isOpen && rackReady && openings.length > 0 && (
+                <div className={'note' + (openHere(f.rack_no.trim().replace(/\s+/g, ' ').toUpperCase()) ? ' warn' : '')}>
+                  Opening stock already entered: {openings.map((o) => `${o.rack_no ? 'Rack ' + o.rack_no : 'no rack'} ${fmt(o.qty)} ${item.unit}${(o.scanned_barcode || code) !== code ? ' (barcode ' + o.scanned_barcode + ')' : ''}`).join(' · ')}
+                </div>
+              )}
+            </div>
             {codeReady && <div className="f"><label htmlFor="e_pcode">Product code</label><input id="e_pcode" value={f.product_code} onChange={set('product_code')} /></div>}
             {isOpen ? (<>
               <div className="f"><label htmlFor="e_party">Vendor name</label>
@@ -382,6 +432,15 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           </>
         ) : (
           <>
+            {askRack && (
+              <div className="f"><label htmlFor="e_from">From rack <i>*</i></label>
+                <select id="e_from" value={f.fromRack} onChange={set('fromRack')}>
+                  <option value="">Choose…</option>
+                  {[...rackPool, ...rackStock.filter((r) => !rackPool.includes(r))].map((r) => <option key={r.rack_no || NO_RACK} value={r.rack_no || NO_RACK}>{rackName(r.rack_no)}: {fmt(r.qty)} {item.unit}</option>)}
+                </select>
+                {rackSel && qtyN > Number(rackSel.qty) && <div className="note warn">Only {fmt(rackSel.qty)} {item.unit} on this rack.</div>}
+              </div>
+            )}
             {usePeople ? (
               <div className="f"><label htmlFor="e_party">Issued to (person name) <i>*</i></label>
                 <Combo id="e_party" free options={personOptions} text={f.party} onText={partyText} onPick={pickPerson} placeholder="Type to search people" />
