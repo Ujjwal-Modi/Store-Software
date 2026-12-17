@@ -393,7 +393,7 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
     setEdit(null);
     supabase
       .from('movements')
-      .select('id, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, created_at, profiles(full_name)' + (openReady ? ', is_opening' : ''))
+      .select('id, type, qty, cost, party, designation, plant, place, doc_no, rack_no, note, created_at, profiles(full_name)' + (openReady ? ', is_opening' : '') + (lotReady ? ', scanned_barcode' : ''))
       .eq('code', item.code)
       .order('created_at', { ascending: false })
       .limit(500)
@@ -404,7 +404,7 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
           .eq('code', item.code).order('created_at', { ascending: false }).limit(500);
         setHist(old.error ? [] : old.data);
       });
-  }, [item.code, item.balance, openReady]);
+  }, [item.code, item.balance, openReady, lotReady]);
 
   // Every rack the product is on: with the quantity on each (update 22), else every rack it was received on
   const allRacks = useMemo(() => {
@@ -438,8 +438,8 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
 
   function exportHistory() {
     downloadCsv(`${item.code}-history.csv`, [
-      ['Date time', 'Type', 'Qty', 'Unit', 'Supplier / Issued to', 'Designation', 'Plant', 'Invoice / GRN no.', 'Rack no.', 'Remarks', 'Entered by'],
-      ...(hist || []).slice().reverse().map((m) => [when(m.created_at), typeLabel(m), m.qty, item.unit, m.party, m.designation, m.plant, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
+      ['Date time', 'Type', 'Barcode', 'Qty', 'Unit', 'Supplier / Issued to', 'Designation', 'Plant', 'Invoice / GRN no.', 'Rack no.', 'Remarks', 'Entered by'],
+      ...(hist || []).slice().reverse().map((m) => [when(m.created_at), typeLabel(m), m.scanned_barcode || item.code, m.qty, item.unit, m.party, m.designation, m.plant, m.doc_no, m.rack_no, m.note, m.profiles?.full_name]),
     ]);
   }
 
@@ -703,12 +703,13 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
       {hist === null ? <div className="empty">Loading history…</div> : !hist.length ? <div className="empty">No entries yet.</div> : (
         <div className="scroll hist">
           <table className="stack">
-            <thead><tr><th>When</th><th>Type</th><th className="num">Qty</th><th className="num">Rate</th><th>Supplier / Issued to</th><th>Plant / Place</th><th>Invoice no.</th><th>Rack</th><th>By</th></tr></thead>
+            <thead><tr><th>When</th><th>Type</th><th>Barcode</th><th className="num">Qty</th><th className="num">Rate</th><th>Supplier / Issued to</th><th>Plant / Place</th><th>Invoice no.</th><th>Rack</th><th>By</th></tr></thead>
             <tbody>
               {hist.map((m) => (
                 <tr key={m.id}>
                   <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(m.created_at)}</td>
                   <td data-l="Type"><span className={'pill ' + typePill(m)}>{typeLabel(m)}</span></td>
+                  <td data-l="Barcode">{m.scanned_barcode || item.code}</td>
                   <td data-l="Qty" className="num">{fmt(m.qty)}</td>
                   <td data-l="Rate" className="num">{m.cost != null ? rs(m.cost) : ''}</td>
                   <td data-l="Supplier / Issued to">{m.party}{m.designation && <div className="note">{m.designation}</div>}{m.note && <div className="note">{m.note}</div>}</td>
