@@ -618,6 +618,8 @@ export default function Register({ session }) {
   const lotReady = loaded && (!stock.length || 'stock_value' in stock[0]);
   // Update 22 adds stock by rack
   const rackReady = loaded && (!stock.length || 'racks' in stock[0]);
+  // Update 23 keeps each barcode's stock on each rack
+  const bcRackReady = loaded && (!stock.length || 'rack_by_barcode' in stock[0]);
   const t0 = startOfToday();
   const shownMoves = moves.filter((m) => rackMatch(m) && (!lf || (lf === 'today' ? new Date(m.created_at) >= t0
     : lf === 'opening' ? m.is_opening : lf === 'in' ? m.type === 'in' && !m.is_opening : m.type === lf)));
@@ -728,6 +730,12 @@ export default function Register({ session }) {
         </div>
       )}
 
+      {loaded && rackReady && !bcRackReady && (
+        <div className="band" style={{ paddingBlock: 12 }}>
+          <div className="wrap updnote">Database update needed for stock of each barcode on each rack: run <code>supabase/update-23-rack-by-barcode.sql</code> in Supabase → SQL Editor, then reload this page.</div>
+        </div>
+      )}
+
       {loaded && !needsUpdate && !gpReady && (
         <div className="band" style={{ paddingBlock: 12 }}>
           <div className="wrap updnote">Database update needed for stock IN against a gate pass: run <code>supabase/update-6-gatepass-stock-in.sql</code> in Supabase → SQL Editor, then reload this page.</div>
@@ -807,6 +815,7 @@ export default function Register({ session }) {
                   codeReady={codeReady}
                   lotReady={lotReady}
                   rackReady={rackReady}
+                  bcRackReady={bcRackReady}
                   scanned={scannedAs}
                   code={current}
                   mode={mode}
@@ -935,7 +944,7 @@ export default function Register({ session }) {
       )}
 
       {view === 'products' && <Products key={prodShow} initialShow={prodShow} stock={stock} extrasOf={extrasOf} extraReady={extraReady === true} onBarcodes={() => afterChange(['stock'])} racks={racks} loaded={loaded} isAdmin={isAdmin} onEntry={entryFromProducts} say={say}
-        openReady={openReady} openOn={openOn} lotReady={lotReady} rackReady={rackReady} onRackMoved={() => afterChange(['stock'])} userId={userId} indents={indents} onIndentsMade={() => afterChange(['indents'])}
+        openReady={openReady} openOn={openOn} lotReady={lotReady} rackReady={rackReady} bcRackReady={bcRackReady} onRackMoved={() => afterChange(['stock'])} userId={userId} indents={indents} onIndentsMade={() => afterChange(['indents'])}
         openId={nav.prod} setOpenId={(c) => (c == null ? closeDetail('prod') : go({ prod: c }, 'prod'))} />}
       {view === 'barcode' && <BarcodeGen stock={stock} say={say} />}
       {view === 'gatepass' && (

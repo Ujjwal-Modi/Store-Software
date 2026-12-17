@@ -15,7 +15,7 @@ const isLow = (i) => Number(i.min_stock) > 0 && Number(i.balance) <= Number(i.mi
 // Stock value: by lot (update 20), else balance x last cost
 const stockValue = (i) => ('stock_value' in i ? Number(i.stock_value) : i.last_cost != null ? Number(i.balance) * Number(i.last_cost) : null);
 
-export default function Products({ stock, extrasOf = {}, extraReady = false, onBarcodes, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false, lotReady = false, rackReady = false, onRackMoved, userId, indents = [], onIndentsMade }) {
+export default function Products({ stock, extrasOf = {}, extraReady = false, onBarcodes, racks = [], loaded, isAdmin, onEntry, say, initialShow = 'all', openId = null, setOpenId, openReady = false, openOn = false, lotReady = false, rackReady = false, bcRackReady = false, onRackMoved, userId, indents = [], onIndentsMade }) {
   const [q, setQ] = useState('');
   const [show, setShow] = useState(initialShow);
   const [cat, setCat] = useState('');
@@ -40,30 +40,84 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
   });
 
   const [csvBusy, setCsvBusy] = useState(false);
-  // One row per product per rack holding stock (update 22). Product totals repeat on each row:
-  // add up "Qty on this rack", not "Total in stock".
+  // One row per barcode per rack holding stock. With update 23 the database keeps each barcode's stock
+  // on each rack. Before it, rack stock (update 22) is per product, so each rack's quantity is shared
+  // out to the barcodes whose Stock IN lots are on that rack (update 20). Barcodes with no stock get one
+  // row with no rack. Product totals repeat on each row: add up "Qty of this barcode on this rack".
   async function exportCsv() {
-    const byCode = {};
-    if (rackReady) {
-      setCsvBusy(true);
-      const { data, error } = await fetchAll(() => supabase.from('rack_stock').select('code, rack_no, qty').gt('qty', 0).order('code').order('rack_no'));
+    const NO = '\u0000';                      // key for stock without a rack number
+    const rk = (r) => (r == null || r === '' ? NO : r);
+    const rackRows = {};                       // code -> [{ rack, qty }]
+    const lotRows = {};                        // code -> [{ rack, barcode, left }]
+    const exact = {};                          // code -> { rack -> { barcode -> qty } } (update 23)
+    setCsvBusy(true);
+    if (bcRackReady) {
+      const { data, error } = await fetchAll(() => supabase.from('rack_barcode_stock').select('code, barcode, rack_no, qty').gt('qty', 0).order('code').order('barcode').order('rack_no'));
       setCsvBusy(false);
       if (error) return say?.('Could not load rack stock: ' + error.message);
-      for (const r of data) (byCode[r.code] ||= []).push(r);
-      for (const k in byCode) byCode[k].sort((a, b) => Number(b.qty) - Number(a.qty) || String(a.rack_no || '').localeCompare(String(b.rack_no || ''), undefined, { numeric: true }));
+      for (const r of data) ((exact[r.code] ||= {})[rk(r.rack_no)] ||= {})[r.barcode] = Number(r.qty);
     }
-    const want = rack ? rack.toUpperCase() : '';
+    const [rs1, rs2] = bcRackReady ? [{ data: [], error: null }, { data: [], error: null }] : await Promise.all([
+      rackReady ? fetchAll(() => supabase.from('rack_stock').select('code, rack_no, qty').gt('qty', 0).order('code').order('rack_no')) : { data: [], error: null },
+      lotReady ? fetchAll(() => supabase.from('lot_balance').select('id, code, rack_no, barcode, left_qty').gt('left_qty', 0).order('id')) : { data: [], error: null },
+    ]);
+    setCsvBusy(false);
+    if (rs1.error) return say?.('Could not load rack stock: ' + rs1.error.message);
+    if (rs2.error) return say?.('Could not load stock by barcode: ' + rs2.error.message);
+    for (const r of rs1.data) (rackRows[r.code] ||= []).push({ rack: rk(r.rack_no), qty: Number(r.qty) });
+    for (const l of rs2.data) (lotRows[l.code] ||= []).push({ rack: rk(l.rack_no), barcode: l.barcode || l.code, left: Number(l.left_qty) });
+
+    const want = rack ? rack.trim().replace(/\s+/g, ' ').toUpperCase() : '';
+    const byNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
     const rows = [];
     for (const i of list) {
-      let parts = rackReady ? (byCode[i.code] || []).map((r) => [r.rack_no || 'No rack', r.qty]) : [[i.rack_no || '', i.balance]];
-      if (want) parts = parts.filter(([r]) => r.trim().toUpperCase() === want);
-      if (!parts.length && !want) parts = [['', Number(i.balance) > 0 ? i.balance : 0]];
-      for (const [r, qty] of parts) {
-        rows.push([i.name, i.code, i.product_code || '', i.category, r, qty, i.unit, i.balance, i.total_in, i.total_out, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', stockValue(i) ?? '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]);
+      // Racks of this product and what each holds
+      let racksHere = bcRackReady
+        ? Object.entries(exact[i.code] || {}).map(([r, bc]) => ({ rack: r, qty: Object.values(bc).reduce((a, b) => a + b, 0) }))
+        : rackReady
+        ? (rackRows[i.code] || []).map((r) => ({ ...r }))
+        : Number(i.balance) > 0 ? [{ rack: rk((i.rack_no || '').trim().toUpperCase()), qty: Number(i.balance) }] : [];
+      racksHere.sort((a, b) => b.qty - a.qty || byNum(a.rack, b.rack));
+      const lots = (lotRows[i.code] || []).map((l) => (rackReady ? l : { ...l, rack: racksHere[0]?.rack ?? NO }));
+
+      // Stock left per barcode, and per barcode on each rack
+      const left = {}, onRack = {};
+      for (const l of lots) {
+        left[l.barcode] = (left[l.barcode] || 0) + l.left;
+        const k = l.rack + '|' + l.barcode;
+        onRack[k] = (onRack[k] || 0) + l.left;
       }
+      const alloc = racksHere.map((r) => (bcRackReady ? { ...exact[i.code][r.rack] } : {}));
+      const gap = racksHere.map((r) => (bcRackReady ? 0 : r.qty));
+      const give = (n, b, q) => { if (q > 0) { alloc[n][b] = (alloc[n][b] || 0) + q; gap[n] -= q; left[b] -= q; } };
+      // 1. Barcodes whose lots are on the rack
+      racksHere.forEach((r, n) => {
+        const here = Object.keys(left).filter((b) => onRack[r.rack + '|' + b] > 0).sort((a, b) => onRack[r.rack + '|' + b] - onRack[r.rack + '|' + a] || byNum(a, b));
+        for (const b of here) give(n, b, Math.min(onRack[r.rack + '|' + b], gap[n], left[b]));
+      });
+      // 2. Stock moved onto a rack: barcodes with stock left over
+      racksHere.forEach((r, n) => {
+        for (const b of Object.keys(left).sort((a, c) => left[c] - left[a] || byNum(a, c))) if (gap[n] > 0 && left[b] > 0) give(n, b, Math.min(left[b], gap[n]));
+        if (gap[n] > 0) give(n, i.code, gap[n]);   // 3. Anything else: main barcode
+      });
+
+      const shown = new Set();
+      const line = (barcode, r, qty) => {
+        shown.add(barcode);
+        rows.push([i.name, barcode, i.code, i.product_code || '', i.category, r, qty, i.unit, i.balance, i.total_in, i.total_out, i.min_stock || '', isLow(i) ? Number(i.min_stock) - Number(i.balance) : '', i.last_cost ?? '', stockValue(i) ?? '', new Date(i.created_at).toLocaleDateString('en-IN'), ...(openReady ? [i.opening_qty ?? 'Not entered'] : [])]);
+      };
+      racksHere.forEach((r, n) => {
+        const name = r.rack === NO ? 'No rack' : r.rack;
+        if (want && name.toUpperCase() !== want) return;
+        const codes = Object.keys(alloc[n]).filter((b) => alloc[n][b] > 0)
+          .sort((a, b) => (a === i.code ? -1 : b === i.code ? 1 : alloc[n][b] - alloc[n][a] || byNum(a, b)));
+        for (const b of codes) line(b, name, Math.round(alloc[n][b] * 1000) / 1000);
+      });
+      // Barcodes with no stock on any rack: one row each, so every barcode of the product is listed
+      if (!want) for (const b of [i.code, ...(extrasOf[i.code] || [])]) if (!shown.has(b)) line(b, '', 0);
     }
     downloadCsv(`products-${new Date().toLocaleDateString('en-CA')}.csv`, [
-      ['Item', 'Barcode', 'Product code', 'Category', 'Rack no.', 'Qty on this rack', 'Unit', 'Total in stock (all racks)', 'Received', 'Issued', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value (all racks)', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
+      ['Item', 'Barcode', 'Main barcode', 'Product code', 'Category', 'Rack no.', 'Qty of this barcode on this rack', 'Unit', 'Total in stock (all racks, all barcodes)', 'Received', 'Issued', 'Low-stock level', 'Short by', 'Last cost per unit', 'Stock value (all racks)', 'Registered on', ...(openReady ? ['Opening stock'] : [])],
       ...rows,
     ]);
   }
@@ -107,7 +161,7 @@ export default function Products({ stock, extrasOf = {}, extraReady = false, onB
           </select>
         </div>
 
-        {current && <Details item={current} lotReady={lotReady} extras={extrasOf[current.code] || []} extraReady={extraReady} onBarcodes={onBarcodes} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} rackReady={rackReady} racks={racks} onRackMoved={onRackMoved} />}
+        {current && <Details item={current} lotReady={lotReady} extras={extrasOf[current.code] || []} extraReady={extraReady} onBarcodes={onBarcodes} isAdmin={isAdmin} onClose={() => setOpen(null)} onEntry={onEntry} say={say} openReady={openReady} openOn={openOn} rackReady={rackReady} bcRackReady={bcRackReady} racks={racks} onRackMoved={onRackMoved} />}
 
         {list.length > 0 && (
           <div className="selbar">
@@ -245,13 +299,14 @@ function IndentModal({ items, indents, userId, say, onClose, onDone }) {
   );
 }
 
-function Details({ item, lotReady = false, extras = [], extraReady = false, onBarcodes, isAdmin, onClose, onEntry, say, openReady = false, openOn = false, rackReady = false, racks = [], onRackMoved }) {
-  // ---- Stock by rack (update 22) ----
+function Details({ item, lotReady = false, extras = [], extraReady = false, onBarcodes, isAdmin, onClose, onEntry, say, openReady = false, openOn = false, rackReady = false, bcRackReady = false, racks = [], onRackMoved }) {
+  // ---- Stock by rack (update 22), barcode by barcode (update 23) ----
   const [rackRows, setRackRows] = useState(null);
   const [rackMoves, setRackMoves] = useState([]);
   const [rackTick, setRackTick] = useState(0);
   const [rackCodes, setRackCodes] = useState({}); // rack -> barcodes with stock left there
-  const [mv, setMv] = useState(null);         // move form: { from, to, qty, note }
+  const [bcRows, setBcRows] = useState([]);       // update 23: { barcode, rack_no, qty } with stock
+  const [mv, setMv] = useState(null);         // move form: { from, barcode, to, qty, note }
   const [mvBusy, setMvBusy] = useState(false);
   const [mvErr, setMvErr] = useState('');
   const [undo, setUndo] = useState(null);     // rack move being undone: { id, reason }
@@ -263,34 +318,48 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
     // Every rack the product has been on (merged products bring their racks with them), empty ones too
     supabase.from('rack_stock').select('rack_no, qty').eq('code', item.code)
       .then(({ data, error }) => setRackRows(error ? [] : [...data].sort((a, b) => Number(b.qty) - Number(a.qty) || String(a.rack_no || '').localeCompare(String(b.rack_no || ''), undefined, { numeric: true }))));
-    // Barcodes with stock left on each rack
-    supabase.from('lot_balance').select('rack_no, barcode, left_qty').eq('code', item.code).gt('left_qty', 0)
+    // Barcodes with stock left on each rack: exact (update 23), else from the Stock IN lots
+    if (bcRackReady) supabase.from('rack_barcode_stock').select('barcode, rack_no, qty').eq('code', item.code).gt('qty', 0)
+      .then(({ data, error }) => {
+        const rows = (error ? [] : data).sort((a, b) => (a.barcode === item.code ? -1 : b.barcode === item.code ? 1 : Number(b.qty) - Number(a.qty) || a.barcode.localeCompare(b.barcode, undefined, { numeric: true })));
+        setBcRows(rows);
+        const by = {};
+        for (const r of rows) (by[r.rack_no || NO_RACK] ||= []).push(`${r.barcode} (${fmt(r.qty)})`);
+        setRackCodes(by);
+      });
+    else supabase.from('lot_balance').select('rack_no, barcode, left_qty').eq('code', item.code).gt('left_qty', 0)
       .then(({ data, error }) => {
         const by = {};
         for (const l of error ? [] : data) (by[l.rack_no || NO_RACK] ||= new Set()).add(l.barcode);
         setRackCodes(Object.fromEntries(Object.entries(by).map(([k, v]) => [k, [...v]])));
       });
-    supabase.from('rack_moves').select('id, from_rack, to_rack, qty, note, created_at, removed_at, remove_reason, profiles!rack_moves_created_by_fkey(full_name)')
+    supabase.from('rack_moves').select((bcRackReady ? 'barcode, ' : '') + 'id, from_rack, to_rack, qty, note, created_at, removed_at, remove_reason, profiles!rack_moves_created_by_fkey(full_name)')
       .eq('code', item.code).order('created_at', { ascending: false }).limit(200)
       .then(({ data, error }) => setRackMoves(error ? [] : data));
-  }, [item.code, item.balance, rackReady, rackTick]);
-  const mvFrom = mv && rackRows ? rackRows.find((r) => (r.rack_no || NO_RACK) === mv.from) || null : null;
+  }, [item.code, item.balance, rackReady, bcRackReady, rackTick]);
+  // Barcodes on the rack chosen to move from (update 23); the move takes one barcode at a time
+  const mvCodes = mv && bcRackReady ? bcRows.filter((r) => (r.rack_no || NO_RACK) === mv.from) : [];
+  const mvBarcode = mvCodes.length === 1 ? mvCodes[0].barcode : mv?.barcode || '';
+  const mvFrom = !mv || !rackRows ? null : bcRackReady
+    ? mvCodes.find((r) => r.barcode === mvBarcode) || null
+    : rackRows.find((r) => (r.rack_no || NO_RACK) === mv.from) || null;
   const toOptions = racks.map((r) => ({ key: r, label: r }));
   async function saveMove(e) {
     e.preventDefault();
     setMvErr('');
     const qty = Number(mv.qty);
     const to = mv.to.trim().replace(/\s+/g, ' ').toUpperCase();
+    if (bcRackReady && mv.from && mvCodes.length > 1 && !mvBarcode) return setMvErr('Choose the barcode to move.');
     if (!mvFrom) return setMvErr('Choose the rack to move from.');
     if (!to) return setMvErr('Enter the rack to move to.');
     if (to === (mvFrom.rack_no || '')) return setMvErr('Choose two different racks.');
     if (!(qty > 0)) return setMvErr('Enter a quantity greater than zero.');
     if (qty > Number(mvFrom.qty)) return setMvErr(`Only ${fmt(mvFrom.qty)} ${item.unit} on ${rackName(mvFrom.rack_no).replace(/^R/, 'r').replace(/^N/, 'n')}.`);
     setMvBusy(true);
-    const { error } = await supabase.rpc('move_rack', { p_code: item.code, p_from: mvFrom.rack_no, p_to: to, p_qty: qty, p_note: mv.note.trim() || null });
+    const { error } = await supabase.rpc('move_rack', { p_code: item.code, p_from: mvFrom.rack_no, p_to: to, p_qty: qty, p_note: mv.note.trim() || null, ...(bcRackReady ? { p_barcode: mvBarcode } : {}) });
     setMvBusy(false);
     if (error) return setMvErr(error.message.replace(/\.?$/, '.'));
-    say(`Moved ${fmt(qty)} ${item.unit} of ${item.name} from ${rackName(mvFrom.rack_no).replace(/^R/, 'r').replace(/^N/, 'n')} to rack ${to}`);
+    say(`Moved ${fmt(qty)} ${item.unit} of ${item.name}${bcRackReady && mvBarcode !== item.code ? ' (barcode ' + mvBarcode + ')' : ''} from ${rackName(mvFrom.rack_no).replace(/^R/, 'r').replace(/^N/, 'n')} to rack ${to}`);
     setMv(null);
     setRackTick((t) => t + 1);
     onRackMoved?.();
@@ -537,15 +606,22 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
               <div className="k">Move between racks</div>
               <div className="grid">
                 <div className="f"><label htmlFor="mv_from">From rack <i>*</i></label>
-                  <select id="mv_from" value={mv.from} onChange={(e) => setMv((p) => ({ ...p, from: e.target.value }))}>
+                  <select id="mv_from" value={mv.from} onChange={(e) => setMv((p) => ({ ...p, from: e.target.value, barcode: '' }))}>
                     <option value="">Choose…</option>
                     {(rackRows || []).filter((r) => Number(r.qty) > 0).map((r) => <option key={r.rack_no || NO_RACK} value={r.rack_no || NO_RACK}>{rackName(r.rack_no)}: {fmt(r.qty)} {item.unit}</option>)}
                   </select></div>
+                {mvCodes.length > 1 && (
+                  <div className="f"><label htmlFor="mv_bc">Barcode <i>*</i></label>
+                    <select id="mv_bc" value={mv.barcode} onChange={(e) => setMv((p) => ({ ...p, barcode: e.target.value }))}>
+                      <option value="">Choose…</option>
+                      {mvCodes.map((r) => <option key={r.barcode} value={r.barcode}>{r.barcode}{r.barcode === item.code ? ' (main)' : ''}: {fmt(r.qty)} {item.unit}</option>)}
+                    </select></div>
+                )}
                 <div className="f"><label htmlFor="mv_to">To rack <i>*</i></label>
                   <Combo id="mv_to" free options={toOptions} text={mv.to} onText={(t) => setMv((p) => ({ ...p, to: t }))} placeholder="Type or pick a rack" /></div>
                 <div className="f"><label htmlFor="mv_qty">Quantity <i>*</i></label>
                   <input id="mv_qty" type="number" min="1" step="any" inputMode="decimal" value={mv.qty} onChange={(e) => setMv((p) => ({ ...p, qty: e.target.value }))} />
-                  {mvFrom && Number(mv.qty) > Number(mvFrom.qty) && <div className="note warn">Only {fmt(mvFrom.qty)} {item.unit} on this rack.</div>}</div>
+                  {mvFrom && Number(mv.qty) > Number(mvFrom.qty) && <div className="note warn">Only {fmt(mvFrom.qty)} {item.unit}{bcRackReady ? ' of this barcode' : ''} on this rack.</div>}</div>
                 <div className="f"><label htmlFor="mv_note">Remarks</label><input id="mv_note" value={mv.note} onChange={(e) => setMv((p) => ({ ...p, note: e.target.value }))} /></div>
               </div>
               {mvErr && <p className="err">{mvErr}</p>}
@@ -557,7 +633,7 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
           ) : (
             <div className="acts">
               <button type="button" disabled={!rackRows?.some((r) => Number(r.qty) > 0)}
-                onClick={() => { const pos = (rackRows || []).filter((r) => Number(r.qty) > 0); setMvErr(''); setMv({ from: pos.length === 1 ? pos[0].rack_no || NO_RACK : '', to: '', qty: '', note: '' }); }}>
+                onClick={() => { const pos = (rackRows || []).filter((r) => Number(r.qty) > 0); setMvErr(''); setMv({ from: pos.length === 1 ? pos[0].rack_no || NO_RACK : '', barcode: '', to: '', qty: '', note: '' }); }}>
                 ⇄ Move between racks
               </button>
             </div>
@@ -567,11 +643,12 @@ function Details({ item, lotReady = false, extras = [], extraReady = false, onBa
               <h3 className="sub">Rack moves <span className="count">{fmt(rackMoves.length)}</span></h3>
               <div className="scroll hist">
                 <table className="stack">
-                  <thead><tr><th>When</th><th>From</th><th>To</th><th className="num">Qty</th><th>Remarks</th><th>By</th>{isAdmin && <th />}</tr></thead>
+                  <thead><tr><th>When</th>{bcRackReady && <th>Barcode</th>}<th>From</th><th>To</th><th className="num">Qty</th><th>Remarks</th><th>By</th>{isAdmin && <th />}</tr></thead>
                   <tbody>
                     {rackMoves.map((r) => (
                       <tr key={r.id} className={r.removed_at ? 'zero' : ''}>
                         <td data-l="When" style={{ whiteSpace: 'nowrap' }}>{when(r.created_at)}</td>
+                        {bcRackReady && <td data-l="Barcode">{r.barcode || item.code}</td>}
                         <td data-l="From">{r.from_rack || 'No rack number'}</td>
                         <td data-l="To">{r.to_rack}</td>
                         <td data-l="Qty" className="num">{r.removed_at ? <s>{fmt(r.qty)}</s> : fmt(r.qty)}</td>

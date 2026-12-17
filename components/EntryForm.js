@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { CATEGORIES, UNITS, PLANTS, fmt, rs, longDate } from '@/lib/format';
 import Combo from './Combo';
 
-export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, lotReady = false, scanned = null, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [], codeReady = false, rackReady = false }) {
+export default function EntryForm({ code, mode, item, userId, onSaved, onCancel, onSwitchIn, designations = [], pendingIndents = [], gpReady = false, lotReady = false, scanned = null, gatePasses = [], gpLines = [], preset = null, vendors = [], vendorProducts = [], critReady = false, openReady = false, people = [], peopleReady = false, places = [], placesReady = false, racks = [], codeReady = false, rackReady = false, bcRackReady = false }) {
   // Opening stock: stock already in the store, saved as a Stock IN marked "opening" (no indent, gate pass or vendor)
   const isOpen = mode === 'opening';
   const isIn = mode === 'in' || isOpen;
@@ -31,6 +31,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   const openDone = isOpen && item && item.opening_qty != null && !rackReady;
   const [rackStock, setRackStock] = useState(null); // Stock OUT: stock on each rack
   const [lotRacks, setLotRacks] = useState(null);   // Stock OUT: racks of the scanned barcode's lots with stock left
+  const [otherCodes, setOtherCodes] = useState([]); // Stock OUT (update 23): other barcodes of this product with stock
   const [openings, setOpenings] = useState([]);    // opening stock already entered for this product
   const NO_RACK = '-';
   const rackName = (r) => (r ? 'Rack ' + r : 'No rack number');
@@ -41,6 +42,19 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
 
   useEffect(() => {
     if (!rackReady || !item || mode !== 'out') return;
+    const byQty = (a, b) => Number(b.qty) - Number(a.qty) || String(a.rack_no || '').localeCompare(String(b.rack_no || ''), undefined, { numeric: true });
+    if (bcRackReady) {
+      // Update 23: the scanned barcode's own stock on each rack
+      const bc = scanned || code;
+      supabase.from('rack_barcode_stock').select('barcode, rack_no, qty').eq('code', code).gt('qty', 0)
+        .then(({ data, error }) => {
+          const rows = error ? [] : data;
+          setRackStock(rows.filter((r) => r.barcode === bc).map((r) => ({ rack_no: r.rack_no, qty: r.qty })).sort(byQty));
+          setOtherCodes([...new Set(rows.filter((r) => r.barcode !== bc).map((r) => r.barcode))]);
+          setLotRacks(new Set());
+        });
+      return;
+    }
     supabase.from('rack_stock').select('rack_no, qty').eq('code', code).gt('qty', 0)
       .then(({ data, error }) => {
         const list = error ? [] : [...data].sort((a, b) => Number(b.qty) - Number(a.qty) || String(a.rack_no || '').localeCompare(String(b.rack_no || ''), undefined, { numeric: true }));
@@ -48,7 +62,7 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
       });
     supabase.from('lot_balance').select('rack_no, left_qty').eq('code', code).eq('barcode', scanned || code).gt('left_qty', 0)
       .then(({ data, error }) => setLotRacks(error ? new Set() : new Set(data.map((l) => l.rack_no || NO_RACK))));
-  }, [rackReady, code, mode, item?.balance, scanned]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rackReady, bcRackReady, code, mode, item?.balance, scanned]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!rackReady || !item || !isOpen) return;
@@ -59,13 +73,14 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
   // Stock OUT rack: taken without asking when it is clear. Racks with stock of the scanned barcode
   // are the choices (all racks with stock if that barcode has none left); with only one choice
   // that holds enough for the quantity, that rack is used. Otherwise the rack is asked.
-  const rackPool = rackStock && lotRacks ? (() => {
+  const rackPool = bcRackReady ? rackStock : rackStock && lotRacks ? (() => {
     const mine = rackStock.filter((r) => lotRacks.has(r.rack_no || NO_RACK));
     return mine.length ? mine : rackStock;
   })() : null;
   const qtyN = Number(f.qty);
   const autoRack = rackPool && rackPool.length === 1 && !(qtyN > Number(rackPool[0].qty)) ? rackPool[0] : null;
-  const askRack = rackReady && !!rackPool && !autoRack;
+  const noBcStock = bcRackReady && !!rackPool && rackPool.length === 0;   // scanned barcode has no stock on any rack
+  const askRack = rackReady && !!rackPool && !autoRack && !noBcStock;
   const rackSel = autoRack || (rackStock ? rackStock.find((r) => (r.rack_no || NO_RACK) === f.fromRack) || null : null);
   const thisBarcode = scanned || code;
   const openHere = (r) => openings.find((o) => (o.scanned_barcode || code) === thisBarcode && (o.rack_no || '').trim().replace(/\s+/g, ' ').toUpperCase() === r) || null;
@@ -229,8 +244,9 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
     if (!(qty > 0)) return setErr('Enter a quantity greater than zero.');
     if (!isIn && qty > Number(item.balance)) return setErr(`Only ${fmt(item.balance)} ${item.unit} in stock. You can't send out ${fmt(qty)}.`);
     if (!isIn && rackReady && !rackPool) return setErr('Rack stock is still loading. Try again in a moment.');
+    if (!isIn && noBcStock) return setErr(`No stock of barcode ${scanned || code} on any rack.${otherCodes.length ? ` Stock of this product is under barcode ${otherCodes.join(', ')}: scan that barcode.` : ''}`);
     if (!isIn && rackReady && !rackSel) return setErr('Choose the rack the goods are taken from.');
-    if (!isIn && rackReady && qty > Number(rackSel.qty)) return setErr(`Only ${fmt(rackSel.qty)} ${item.unit} on ${rackLow(rackSel.rack_no)}. Take the rest from another rack as a separate entry.`);
+    if (!isIn && rackReady && qty > Number(rackSel.qty)) return setErr(`Only ${fmt(rackSel.qty)} ${item.unit}${bcRackReady ? ' of barcode ' + (scanned || code) : ''} on ${rackLow(rackSel.rack_no)}. Take the rest from another rack as a separate entry.`);
     const cost = f.cost.trim() === '' ? null : Number(f.cost);
     if (isIn && !f.rack_no.trim()) return setErr('Enter the rack number.');
     if (isOpen && rackReady && item && openHere(f.rack_no.trim().replace(/\s+/g, ' ').toUpperCase())) return setErr(`Opening stock for rack ${f.rack_no.trim().toUpperCase()} is already entered. Choose another rack, or ask an admin to correct that entry.`);
@@ -432,11 +448,16 @@ export default function EntryForm({ code, mode, item, userId, onSaved, onCancel,
           </>
         ) : (
           <>
+            {noBcStock && (
+              <div className="f"><label>From rack</label>
+                <div className="note warn">No stock of barcode {scanned || code} on any rack.{otherCodes.length > 0 && <> Stock is under barcode {otherCodes.join(', ')}.</>}</div>
+              </div>
+            )}
             {askRack && (
               <div className="f"><label htmlFor="e_from">From rack <i>*</i></label>
                 <select id="e_from" value={f.fromRack} onChange={set('fromRack')}>
                   <option value="">Choose…</option>
-                  {[...rackPool, ...rackStock.filter((r) => !rackPool.includes(r))].map((r) => <option key={r.rack_no || NO_RACK} value={r.rack_no || NO_RACK}>{rackName(r.rack_no)}: {fmt(r.qty)} {item.unit}</option>)}
+                  {(bcRackReady ? rackPool : [...rackPool, ...rackStock.filter((r) => !rackPool.includes(r))]).map((r) => <option key={r.rack_no || NO_RACK} value={r.rack_no || NO_RACK}>{rackName(r.rack_no)}: {fmt(r.qty)} {item.unit}</option>)}
                 </select>
                 {rackSel && qtyN > Number(rackSel.qty) && <div className="note warn">Only {fmt(rackSel.qty)} {item.unit} on this rack.</div>}
               </div>
